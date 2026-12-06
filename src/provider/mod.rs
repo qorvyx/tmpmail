@@ -20,14 +20,15 @@ pub use source::{
 
 /// Providers tried by `new` when none is configured. Public-inbox providers
 /// (maildrop) are left out on purpose: anyone who guesses the name reads the mail.
-/// Degraded providers ([`Provider::degraded`]) come last.
+/// A degraded provider ([`Provider::degraded`]) belongs last here; nothing
+/// reorders it by itself.
 pub const DEFAULT_ORDER: &[&str] = &[
     "mailtm",
     "dropmail",
     "duckmail",
+    "guerrilla",
     "tempmail_lol",
     "mailgw",
-    "guerrilla",
 ];
 
 type Constructor = fn() -> Box<dyn Provider>;
@@ -348,9 +349,9 @@ pub trait Provider {
         None
     }
 
-    /// Why the provider works only in part (Guerrilla Mail: mail bodies
-    /// arrive empty at the service), short, for `providers` and the front
-    /// ends; `None` when it works fully.
+    /// Why the provider works only in part (e.g. "mail bodies arrive empty
+    /// at the service"), short, for `providers` and the front ends; `None`
+    /// when it works fully.
     fn degraded(&self) -> Option<&'static str> {
         None
     }

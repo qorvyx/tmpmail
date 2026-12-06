@@ -3,8 +3,7 @@ use clap_complete::Shell;
 
 const AFTER_HELP: &str = "\
 Providers: mail.tm (default), DropMail.me, DuckMail, tempmail.lol (with your own key),
-mail.gw, Guerrilla Mail (degraded: bodies arrive empty) and Maildrop (public inboxes,
-opt-in).
+mail.gw, Guerrilla Mail and Maildrop (public inboxes, opt-in).
 `new` falls back to the next provider when one is down.
 Thanks to mail.tm (https://mail.tm) for its free API.
 

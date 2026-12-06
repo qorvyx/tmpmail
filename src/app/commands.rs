@@ -718,9 +718,9 @@ impl App {
                     };
                     seen.insert(key);
                     let text = message_body(&msg);
-                    // The mail came, but its provider dropped the body
-                    // (Guerrilla): say so, as it may be the one waited
-                    // for, and keep waiting (it may not be).
+                    // The mail came, but its (degraded) provider dropped
+                    // the body: say so, as it may be the one waited for,
+                    // and keep waiting (it may not be).
                     let address = self.state.inboxes[n].address.clone();
                     let no_body = self.missing_body_note(&address, &msg);
                     if body.as_ref().is_some_and(|re| !re.is_match(&text)) {

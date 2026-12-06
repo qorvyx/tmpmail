@@ -229,12 +229,6 @@ impl Provider for Guerrilla {
         Ok(DOMAINS.iter().map(|d| d.to_string()).collect())
     }
 
-    fn degraded(&self) -> Option<&'static str> {
-        // Subject, sender and attachments still come through; the body is
-        // empty in Guerrilla's own web inbox too.
-        Some("mail bodies arrive empty at the service")
-    }
-
     fn health(&self) -> Result<()> {
         // Starts an anonymous session but no inbox is kept.
         self.call("get_email_address", &[("lang", "en")])
@@ -290,8 +284,8 @@ impl Provider for Guerrilla {
         }
         let s = Self::summary(&v);
         let body = str_field(&v, "mail_body").to_string();
-        // Incoming mail comes back as `<pre></pre>`: no body at all (see
-        // `degraded`), not an empty HTML version to point at.
+        // A bodiless mail comes back as `<pre></pre>`: no body at all, not an
+        // empty HTML version to point at.
         let html = (!is_blank_html(&body)).then(|| unproxy_images(&body, &self.web));
         Ok(Message {
             id: s.id,
@@ -435,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_body_is_no_body_and_says_why() {
+    fn an_empty_body_is_no_body() {
         assert!(is_blank_html("<pre></pre>"));
         assert!(is_blank_html(" <pre>\n&nbsp;</pre> "));
         assert!(!is_blank_html("<pre>code 1234</pre>"));
@@ -458,16 +452,7 @@ mod tests {
         let mut inbox = Inbox::new("guerrilla", "x@grr.la".into(), json!({"sid_token": "s"}));
         let msg = p.get(&mut inbox, "7").unwrap();
         assert_eq!((msg.text.as_deref(), msg.html.as_deref()), (None, None));
-        let note = crate::provider::missing_body_note("guerrilla", &msg).unwrap();
-        assert!(
-            note.starts_with("Guerrilla Mail delivered no body"),
-            "{note}"
-        );
-        assert!(crate::provider::missing_body_note("mailtm", &msg).is_none());
-        let full = Message {
-            html: Some("<pre>hi</pre>".into()),
-            ..msg
-        };
-        assert!(crate::provider::missing_body_note("guerrilla", &full).is_none());
+        // Guerrilla isn't degraded, so a bodiless mail gets no note.
+        assert!(crate::provider::missing_body_note("guerrilla", &msg).is_none());
     }
 }

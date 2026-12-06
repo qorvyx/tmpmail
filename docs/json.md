@@ -97,8 +97,8 @@ was printed, the failure goes to stderr (no `error` document follows) and sets t
 }
 ```
 
-A `"note"` field is added when the provider delivered no body for the message (Guerrilla
-Mail, which is degraded: `text` and `html` are then `null`). The MCP server's
+A `"note"` field is added when a degraded provider delivered no body for the message
+(`text` and `html` are then `null`). The MCP server's
 `read_message` has the same field.
 
 Attachment `size` is in bytes, or `null` when the provider doesn't say. mail.tm and mail.gw
@@ -130,6 +130,6 @@ its inline images by `cid:` as other providers' mail does; any other `attachment
 | `copy` | `{"copied": "address"}` |
 | `qr` | `{"address": "address"}` (no drawing) |
 | `domains` | `{"provider", "domains": [...]}` |
-| `providers` | `[{"id", "name", "website", "in_fallback_order", "capabilities": {...}, "needs_setup"?, "degraded"?, "status": {"ok", "ms"} \| {"ok": false, "error"} \| null}]`; `needs_setup` (only when set) says what the provider needs before it can make inboxes, e.g. tempmail.lol's API key; `degraded` (only when set) says why a provider works only in part (Guerrilla Mail: mail bodies arrive empty at the service) |
+| `providers` | `[{"id", "name", "website", "in_fallback_order", "capabilities": {...}, "needs_setup"?, "degraded"?, "status": {"ok", "ms"} \| {"ok": false, "error"} \| null}]`; `needs_setup` (only when set) says what the provider needs before it can make inboxes, e.g. tempmail.lol's API key; `degraded` (only when set) says why a provider works only in part |
 
 `candidates` lists the heuristic matches; it is empty when `--regex` / `--otp-regex` picked the code.

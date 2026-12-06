@@ -389,11 +389,10 @@ by `new`). It also shows what each one supports:
 
 A provider that can't make inboxes as tmpmail is set up says what it needs after its
 lifetime (tempmail.lol without a key: `needs your own free API key`). A provider that works
-only in part says `degraded:` and why. Guerrilla Mail is degraded: the bodies of incoming
-mail arrive empty at the service, so it is last in the default order, and `read`, `otp`,
-`links`, the TUI and the desktop app say "Guerrilla Mail delivered no body for this message"
-instead of showing nothing (`otp` and `links` still exit 4; `otp --wait` and `wait --otp`/`--link`
-print a warning when such a mail arrives, and keep waiting).
+only in part says `degraded:` and why, and when one of its messages has no body, `read`,
+`otp`, `links`, the TUI and the desktop app say the service delivered no body instead of
+showing nothing (`otp` and `links` still exit 4; `otp --wait` and
+`wait --otp`/`--link` print a warning when such a mail arrives, and keep waiting).
 
 ### `mcp`: server for AI agents
 

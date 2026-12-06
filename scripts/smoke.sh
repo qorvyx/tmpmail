@@ -2,8 +2,8 @@
 # Live smoke test against the real providers. Creates throwaway inboxes in an
 # isolated state dir, then deletes them. Sends no mail: GitHub's runners (and
 # many home networks) can't send on port 25, so a provider that makes inboxes
-# but loses incoming mail (Guerrilla's empty bodies) can't be caught here;
-# `tmpmail providers` marks such a provider degraded instead.
+# but loses incoming mail (e.g. empty bodies) can't be caught here;
+# `tmpmail providers` can mark such a provider degraded instead.
 # A provider counts as working only when `new` and `ls` work: `providers
 # --check` only tells whether its API answers.
 # Exits non-zero only when every provider fails: tmpmail falls back to the next

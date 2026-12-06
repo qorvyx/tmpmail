@@ -74,11 +74,11 @@ Creates an address, saves it and makes it active. Alias: `generate`. Old flag: `
 | Option | Short | Explanation |
 |---|---|---|
 | `ADDRESS` | | Full address you want, e.g. `tmpmail new otter42@maxxspace.com`. Same as `-u otter42 -d maxxspace.com`. |
-| `--user NAME` | `-u` | The part before `@`. Random and readable by default (`quietotter482`). Only providers that allow choosing it are used: mail.tm, mail.gw, Guerrilla, Maildrop. Refused (exit 64, before anything is created) if it is another inbox's label. |
+| `--user NAME` | `-u` | The part before `@`. Random and readable by default (`quietotter482`). Only providers that allow choosing it are used: mail.tm, DuckMail (at least 3 characters), mail.gw, Guerrilla, Maildrop. Refused (exit 64, before anything is created) if it is another inbox's label. |
 | `--domain DOMAIN` | `-d` | The part after `@`. See `tmpmail domains` for choices. tmpmail asks every provider for its domains at once and goes straight to one that has it, so `-d` works without `-p`. If none that answered has it, that's exit 64; if some couldn't be reached, exit 3 names them. Maildrop's `maildrop.cc` is the exception: Maildrop is left out of the fallback (its inboxes are public), so `-d maildrop.cc` or `new NAME@maildrop.cc` asks you to add `-p maildrop` (exit 64; the MCP server's `create_inbox` and the apps ask for that provider too). An empty username or domain (`new foo@`) is a usage error too. |
-| `--provider ID` | `-p` | Use only this provider (no fallback): `mailtm`, `mailgw`, `dropmail`, `guerrilla`, `tempmail_lol`, `maildrop`. `tempmail_lol` needs your own API key (see [`TMPMAIL_TEMPMAIL_LOL_KEY`](#environment-variables)); without one it is a usage error (exit 64), and the fallback skips it, naming it in the error if no other provider works. A key tempmail.lol refuses is exit 3 with the same hint. |
+| `--provider ID` | `-p` | Use only this provider (no fallback): `mailtm`, `mailgw`, `dropmail`, `duckmail`, `guerrilla`, `tempmail_lol`, `maildrop`. `tempmail_lol` needs your own API key (see [`TMPMAIL_TEMPMAIL_LOL_KEY`](#environment-variables)); without one it is a usage error (exit 64), and the fallback skips it, naming it in the error if no other provider works. A key tempmail.lol refuses is exit 3 with the same hint. |
 | `--label NAME` | `-l` | A nickname for the inbox, used later with `-i NAME`. Example: `-l github`. Refused (exit 64, before anything is created) if another inbox already has it, or has it as its address or local part. |
-| `--password PW` | | Password for the mail.tm/mail.gw account, so you can log in later on the mail.tm website. Random by default. Also `TMPMAIL_PASSWORD`. |
+| `--password PW` | | Password for the mail.tm/mail.gw/DuckMail account, so you can log in later on the service's website. Random by default; DuckMail wants at least 6 characters. Also `TMPMAIL_PASSWORD`. |
 | `--copy` | `-c` | Also copy the new address to the clipboard. If that fails (no clipboard tool, or it exits with an error), the address is still saved and printed, a warning goes to stderr, and the exit code stays 0. |
 
 ```sh
@@ -115,7 +115,7 @@ and line breaks); tmpmail leaves it out, so such a mail has no HTML body (`--jso
 | `--recent` | `-r` | Explicitly the newest message. |
 | `--html` | | Open the HTML version in your browser. It is sanitized first: no scripts, forms or frames, links can't track you back, no relative, `//host` or `\\host` links or images (from a `file:` page they would reach another machine: on Windows an SMB connection), `data:` only as an image's raster picture, inline styles keep only look-and-layout properties (colors, fonts, spacing, borders, sizes, table and flex layout; not `position`, `z-index`, `transform`, `scale`, `opacity`..., and no negative margins; a declaration with a CSS escape goes), and without `--images` a style that could load anything (`url(`, `image-set(`, `@import`, also spelled with escapes) goes; with `--images` it may load only web and inline raster images. In-page `#` links stay, and so do the mail's `id`s and `<a name>`s they point at, prefixed with `mail-` (so none can be one of the page's own) with the `#` links rewritten to match (`#` stays, and so does `#top` unless the mail has its own `top`: the browser finds the page's top by itself). Inline images (`cid:`) are put in the copy as `data:` URLs: the attachment the provider lists under that name, else, where the provider has the raw message (mail.tm, mail.gw, DropMail, Maildrop), the part with that `Content-ID` in it (raster images only, up to 10 MiB each, at most 64 `cid:` names per message and 25 MiB of images in the copy; an attachment that several names point at is fetched once; the desktop app uses the same resolver and limits). mail.tm and mail.gw rewrite an inline image's `cid:` address to `attachment:ID`, the id of the attachment they list for it; tmpmail reads an image's `src="attachment:ID"` as `cid:ID` when ID is one of the message's own image attachments, under the same limits. mail.tm's raw message also leaves out the line break after each part's opening boundary (`--BOUNDARY` followed at once by the part's first `Content-` header), which tmpmail accepts. The copy is a private file (`0600`, in a `0700` folder) under `view/` in the state folder, deleted after a day. A browser installed as a snap (Firefox on Ubuntu and Kubuntu) can't read hidden folders in your home, so when the browser that opens it is a snap, the copy goes to `~/snap/NAME/common/tmpmail-view/` instead (the snap may always read its own folder there). The browser is `--browser` or `$BROWSER` (a command in `/snap/bin` or `/var/lib/snapd/snap/bin`, a link to one, or a script that `exec`s one), or for `xdg-open` and the other desktop openers the default for HTML files (`xdg-mime query default text/html`). The snap can write in that folder and swap any folder below `~/snap/NAME` for a link, so tmpmail opens `~/snap`, then `NAME`, `common` and `tmpmail-view` one inside the other, refusing a link, and writes, lists and deletes only inside the folder it opened. If one of them is a link (or the copy can't be written there), the copy goes to the state folder instead, with a warning. A snap that never ran has no `~/snap/NAME/common` yet, and tmpmail creates nothing under `~/snap` for it: the copy goes to the state folder and is handed to the snap with `gio launch` and its desktop file in `/var/lib/snapd/desktop/applications` (the desktop's default for HTML files when that is the snap's, else `NAME_NAME.desktop`), which passes it through the desktop's document portal, as GNOME's openers do (options given in `--browser` are then not used). Without `gio` or that desktop file, the copy is opened as usual, from the state folder, which the snap may not be able to read. Either way a warning says which way the copy went (and why it couldn't go through the portal), and to start the browser once and run the command again if it refuses the copy. A link on the way, or a `~/snap` link that leads nowhere, isn't taken for a snap that never ran. Copies are named `tmpmail-ID.html`; in a snap's folder only such files (and the `ID.html` copies the first builds that wrote there left, recognized by name and by how the file starts) are deleted, in every snap's `tmpmail-view` folder, reached the same way (refusing links), so the copies made for an earlier browser go too. HTML past 4 MiB, or nested deeper than 1000 elements (as the HTML parser nests them: it measures the depth itself, a part at a time, and stops once past the limit), isn't parsed: the copy (and `read`'s text) shows its plain text under a note saying so. |
 | `--images` | | With `--html`: also load remote images. Off by default because they are often tracking pixels that tell the sender you opened the mail. As with any remote content, the sender's servers then see your IP address and when you opened the mail. Guerrilla Mail points images at its own proxy, which only works inside a Guerrilla session; tmpmail points them back at each image's own URL so they load too. |
-| `--raw` | | Print the full raw email source (headers + MIME). Useful for debugging or `> mail.eml`. Supported by mail.tm, mail.gw, DropMail and Maildrop; Guerrilla and tempmail.lol don't offer it (exit 64). `providers` shows it as `raw`. Read up to 64 MiB; a larger source is refused with an error. |
+| `--raw` | | Print the full raw email source (headers + MIME). Useful for debugging or `> mail.eml`. Supported by mail.tm, mail.gw, DuckMail, DropMail and Maildrop; Guerrilla and tempmail.lol don't offer it (exit 64). `providers` shows it as `raw`. Read up to 64 MiB; a larger source is refused with an error. |
 | `--no-pager` | | Print a long message straight to the terminal. By default a message taller than the terminal opens in a pager: `pager` from the config, else `$PAGER`, else `less`. On Windows, if neither is set and `less` isn't installed, the message is printed instead. |
 
 mail.tm and mail.gw cut a long message's text (and HTML) at 100 KiB, mid-line and without a
@@ -269,7 +269,7 @@ hint that doesn't fit next to the message is left out whole rather than cut; `? 
 
 Shows each attachment's id, file name, type and size. Takes `ID` or `--recent`/`-r` like `read`.
 A name longer than 60 characters is cut with `…` (`--json` has it whole; `save` takes the id).
-Supported by mail.tm, mail.gw, DropMail and Guerrilla.
+Supported by mail.tm, mail.gw, DuckMail, DropMail and Guerrilla.
 
 ### `save`: download attachments
 
@@ -295,7 +295,7 @@ tmpmail save 1 -o ~/Downloads
 | `ID` | The message to delete. |
 | `--all` | Delete every message in the inbox. |
 
-Supported by mail.tm, mail.gw, Guerrilla and Maildrop. On DropMail and tempmail.lol it is
+Supported by mail.tm, mail.gw, DuckMail, Guerrilla and Maildrop. On DropMail and tempmail.lol it is
 refused (exit 64, `--json` kind `unsupported`), also when the inbox is empty.
 
 ### `whoami`: show the address
@@ -339,8 +339,8 @@ Adds an account you already have, e.g. one created on the mail.tm website or on 
 | Option | Short | Explanation |
 |---|---|---|
 | `ADDRESS` | | The full address. |
-| `--password PW` | | Its password (required for mail.tm/mail.gw). Also `TMPMAIL_PASSWORD`. |
-| `--provider ID` | `-p` | `mailtm` (default), `mailgw`, or `maildrop` (chosen automatically for `@maildrop.cc`; no password needed, and the same warning as `new` that its inboxes are public). |
+| `--password PW` | | Its password (required for mail.tm/mail.gw/DuckMail). Also `TMPMAIL_PASSWORD`. |
+| `--provider ID` | `-p` | `mailtm` (default), `mailgw`, `duckmail` (chosen automatically for `@duckmail.sbs`; its other domains need `-p duckmail`), or `maildrop` (chosen automatically for `@maildrop.cc`; no password needed, and the same warning as `new` that its inboxes are public). |
 | `--label NAME` | `-l` | A nickname, as in `new`. Without it, logging in again to a stored address keeps its label. An address whose part before `@` is another inbox's label is refused (exit 64), as in `new -u`. |
 
 ### `drop`: delete an inbox
@@ -386,7 +386,7 @@ only in part says `degraded:` and why. Guerrilla Mail is degraded: the bodies of
 mail arrive empty at the service, so it is last in the default order, and `read`, `otp`,
 `links`, the TUI and the desktop app say "Guerrilla Mail delivered no body for this message"
 instead of showing nothing (`otp` and `links` still exit 4; `otp --wait` and `wait --otp`/`--link`
-stop with exit 4 when such a mail arrives, instead of waiting until the timeout).
+print a warning when such a mail arrives, and keep waiting).
 
 ### `mcp`: server for AI agents
 

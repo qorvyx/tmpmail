@@ -21,7 +21,14 @@ pub use source::{
 /// Providers tried by `new` when none is configured. Public-inbox providers
 /// (maildrop) are left out on purpose: anyone who guesses the name reads the mail.
 /// Degraded providers ([`Provider::degraded`]) come last.
-pub const DEFAULT_ORDER: &[&str] = &["mailtm", "dropmail", "tempmail_lol", "mailgw", "guerrilla"];
+pub const DEFAULT_ORDER: &[&str] = &[
+    "mailtm",
+    "dropmail",
+    "duckmail",
+    "tempmail_lol",
+    "mailgw",
+    "guerrilla",
+];
 
 type Constructor = fn() -> Box<dyn Provider>;
 
@@ -34,6 +41,7 @@ const REGISTRY: &[(&str, &str, Constructor)] = &[
     ("dropmail", "DropMail.me", || {
         Box::new(dropmail::DropMail::new())
     }),
+    ("duckmail", "DuckMail", || Box::new(mailtm::MailTm::duck())),
     ("guerrilla", "Guerrilla Mail", || {
         Box::new(guerrilla::Guerrilla::new())
     }),

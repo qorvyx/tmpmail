@@ -196,9 +196,9 @@ impl Provider for TempmailLol {
     }
 
     fn setup_missing(&self) -> Option<String> {
-        self.key()
-            .is_none()
-            .then(|| format!("{NEEDS_KEY}: set {TEMPMAIL_LOL_KEY_ENV} ({ACCOUNT_URL})"))
+        self.key().is_none().then(|| {
+            format!("{NEEDS_KEY}: set {TEMPMAIL_LOL_KEY_ENV} or tempmail_lol_key ({ACCOUNT_URL})")
+        })
     }
 
     fn health(&self) -> Result<()> {

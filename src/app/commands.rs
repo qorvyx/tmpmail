@@ -728,14 +728,15 @@ impl App {
                         return Ok((n, msg, text, found));
                     }
                     // The mail came, but its provider dropped the body
-                    // (Guerrilla): waiting on can't find what's in it.
+                    // (Guerrilla): say so, as it may be the one waited
+                    // for, and keep waiting (it may not be).
                     let address = self.state.inboxes[n].address.clone();
                     if let Some(note) = self.missing_body_note(&address, &msg) {
-                        return Err(Error::NotFound(format!(
-                            "message {} ({:?}) arrived, but there is nothing to search: {note}",
+                        self.warn(&format!(
+                            "message {} ({:?}) has nothing to search: {note}",
                             msg.id,
                             clean_line(&msg.subject)
-                        )));
+                        ));
                     }
                 }
                 if looked_at_all {

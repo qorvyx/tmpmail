@@ -2,8 +2,9 @@ use clap::{Args, Parser, Subcommand};
 use clap_complete::Shell;
 
 const AFTER_HELP: &str = "\
-Providers: mail.tm (default), DropMail.me, tempmail.lol (with your own key), mail.gw,
-Guerrilla Mail (degraded: bodies arrive empty) and Maildrop (public inboxes, opt-in).
+Providers: mail.tm (default), DropMail.me, DuckMail, tempmail.lol (with your own key),
+mail.gw, Guerrilla Mail (degraded: bodies arrive empty) and Maildrop (public inboxes,
+opt-in).
 `new` falls back to the next provider when one is down.
 Thanks to mail.tm (https://mail.tm) for its free API.
 
@@ -84,7 +85,7 @@ pub enum Command {
         address: String,
     },
 
-    /// Attach an existing account (mail.tm / mail.gw, or a Maildrop name)
+    /// Attach an existing account (mail.tm / mail.gw / DuckMail, or a Maildrop name)
     Login(LoginArgs),
 
     /// Delete the inbox at the provider and forget it locally
@@ -131,7 +132,7 @@ pub struct NewArgs {
     #[arg(long, short)]
     pub label: Option<String>,
 
-    /// Account password (mail.tm / mail.gw); random by default
+    /// Account password (mail.tm / mail.gw / DuckMail); random by default
     #[arg(long, env = "TMPMAIL_PASSWORD", hide_env_values = true)]
     pub password: Option<String>,
 
@@ -404,7 +405,7 @@ pub struct LoginArgs {
     #[arg(long, env = "TMPMAIL_PASSWORD", hide_env_values = true)]
     pub password: Option<String>,
 
-    /// mailtm (default), mailgw or maildrop
+    /// mailtm (default), mailgw, duckmail or maildrop
     #[arg(long, short, value_parser = login_provider_ids())]
     pub provider: Option<String>,
 

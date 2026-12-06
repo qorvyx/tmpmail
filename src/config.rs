@@ -60,6 +60,9 @@ pub struct Config {
     /// Set when the file holds a key and other users can read it.
     #[serde(skip)]
     exposed_key: bool,
+    /// Why the file's key was ignored (it can't be one).
+    #[serde(skip)]
+    bad_key: Option<String>,
 }
 
 /// The environment variable that holds a tempmail.lol API key.
@@ -172,9 +175,12 @@ impl Config {
                 ApiKey::new(&v).map_err(|e| Error::Usage(format!("{TEMPMAIL_LOL_KEY_ENV}: {e}")))?
         {
             cfg.tempmail_lol_key = Some(key);
-        } else if let Some(key) = &cfg.tempmail_lol_key {
-            ApiKey::new(key.expose())
-                .map_err(|e| Error::Usage(format!("tempmail_lol_key in the config: {e}")))?;
+        } else if let Some(key) = &cfg.tempmail_lol_key
+            && let Err(e) = ApiKey::new(key.expose())
+        {
+            // Only tempmail.lol needs it: the rest still works.
+            cfg.tempmail_lol_key = None;
+            cfg.bad_key = Some(e);
         }
 
         Ok(cfg)
@@ -189,12 +195,16 @@ impl Config {
     /// The warnings for unknown keys that `old` didn't have, so a reload
     /// (the desktop app's settings) doesn't repeat what was already shown.
     pub(crate) fn new_warnings(&self, old: &Config) -> Vec<String> {
-        self.warnings_for(
+        let mut out = self.warnings_for(
             self.unknown
                 .keys()
                 .filter(|k| !old.unknown.contains_key(*k)),
             self.exposed_key && !old.exposed_key,
-        )
+        );
+        if self.bad_key.is_some() && self.bad_key == old.bad_key {
+            out.retain(|w| !w.contains("tempmail_lol_key in") || !w.contains("is ignored"));
+        }
+        out
     }
 
     fn warnings_for<'a>(
@@ -210,6 +220,11 @@ impl Config {
         let mut out: Vec<String> = keys
             .map(|k| format!("tmpmail: unknown key {k:?} in {file}, ignored"))
             .collect();
+        if let Some(why) = &self.bad_key {
+            out.push(format!(
+                "tmpmail: tempmail_lol_key in {file} is ignored: {why}"
+            ));
+        }
         if exposed_key {
             out.push(format!(
                 "tmpmail: {file} holds tempmail_lol_key and other users can read it; \

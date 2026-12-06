@@ -1,6 +1,12 @@
 //! mail.tm (and mail.gw, which runs the same software). Documented REST API:
 //! https://docs.mail.tm — private inboxes behind address+password and a JWT.
 //! Its terms ask clients to credit mail.tm, which the README and `--help` do.
+//!
+//! DuckMail (https://duckmail.sbs/en/api-docs) has the same API with a few
+//! differences, set per provider here: domains say `isVerified`, errors are
+//! `{error, message}` (read by `http::describe_body`), accounts take an
+//! `expiresIn` and come back with `expiresAt`, usernames need 3 characters
+//! and passwords 6, attachment sizes are in bytes, and there is no push.
 
 use std::borrow::Cow;
 use std::io::{BufRead, BufReader};
@@ -35,7 +41,47 @@ pub struct MailTm {
     /// Mercure hub that pushes account events (SSE); mail.gw has none.
     mercure: Option<String>,
     http: Http,
+    /// How the provider differs from mail.tm.
+    flavor: Flavor,
 }
+
+/// What differs between the services that run this API.
+#[derive(Clone, Copy)]
+struct Flavor {
+    lifetime: &'static str,
+    /// Seconds an account lives, sent as `expiresIn` (DuckMail).
+    expires_in: Option<u64>,
+    /// The shortest username and password the service takes.
+    min_user: usize,
+    min_password: usize,
+    /// Attachment sizes are whole kilobytes (mail.tm), not bytes.
+    size_in_kb: bool,
+    /// Bodies are cut at [`BODY_CAP`] (mail.tm, mail.gw).
+    cuts_bodies: bool,
+    /// The service's own domain: an address there is its (`login`).
+    home_domain: Option<&'static str>,
+}
+
+const MAIL_TM: Flavor = Flavor {
+    lifetime: "until deleted; messages kept 7 days",
+    expires_in: None,
+    min_user: 1,
+    min_password: 1,
+    size_in_kb: true,
+    cuts_bodies: true,
+    home_domain: None,
+};
+
+/// A DuckMail account lives a day: its default, sent so it stays so.
+const DUCKMAIL: Flavor = Flavor {
+    lifetime: "24 hours",
+    expires_in: Some(86_400),
+    min_user: 3,
+    min_password: 6,
+    size_in_kb: false,
+    cuts_bodies: false,
+    home_domain: Some("duckmail.sbs"),
+};
 
 impl MailTm {
     pub fn tm() -> Self {
@@ -58,6 +104,17 @@ impl MailTm {
         )
     }
 
+    pub fn duck() -> Self {
+        let mut duck = Self::with_base(
+            "duckmail",
+            "DuckMail",
+            "https://duckmail.sbs",
+            "https://api.duckmail.sbs",
+        );
+        duck.flavor = DUCKMAIL;
+        duck
+    }
+
     fn with_base(id: &'static str, name: &'static str, website: &'static str, base: &str) -> Self {
         MailTm {
             id,
@@ -66,6 +123,7 @@ impl MailTm {
             base: base_url(id, base),
             mercure: None,
             http: Http::new(id),
+            flavor: MAIL_TM,
         }
     }
 
@@ -78,7 +136,7 @@ impl MailTm {
     /// the rest is.
     fn whole_bodies(&self, inbox: &mut Inbox, msg: &mut Message) {
         let long = |b: &Option<String>| b.as_ref().is_some_and(|b| b.len() + 4 > BODY_CAP);
-        if !long(&msg.text) && !long(&msg.html) {
+        if !self.flavor.cuts_bodies || !long(&msg.text) && !long(&msg.html) {
             return;
         }
         let (text, html) = match self.raw(inbox, &msg.id) {
@@ -100,6 +158,12 @@ impl MailTm {
                 None => cut.push_str(&format!("\n\n[{note}]")),
             }
         }
+    }
+
+    /// When an account made now expires, for a service whose accounts do.
+    fn default_expiry(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        let secs = i64::try_from(self.flavor.expires_in?).ok()?;
+        Some(chrono::Utc::now() + chrono::Duration::seconds(secs))
     }
 
     fn url(&self, path: &str) -> String {
@@ -332,7 +396,7 @@ impl Provider for MailTm {
             delete_message: true,
             delete_inbox: true,
             login: true,
-            lifetime: "until deleted; messages kept 7 days",
+            lifetime: self.flavor.lifetime,
         }
     }
 
@@ -346,6 +410,7 @@ impl Provider for MailTm {
         let domains: Vec<String> = members(v)
             .iter()
             .filter(|d| d["isActive"].as_bool().unwrap_or(true))
+            .filter(|d| d["isVerified"].as_bool().unwrap_or(true))
             .map(|d| str_field(d, "domain").to_string())
             .filter(|d| !d.is_empty())
             .collect();
@@ -356,6 +421,25 @@ impl Provider for MailTm {
     }
 
     fn create(&self, opts: &CreateOpts) -> Result<Inbox> {
+        // Refused here, before any request: DuckMail counts invalid
+        // requests against the IP.
+        let f = self.flavor;
+        if let Some(user) = &opts.user
+            && user.chars().count() < f.min_user
+        {
+            return Err(Error::Usage(format!(
+                "{}: the username must have at least {} characters",
+                self.id, f.min_user
+            )));
+        }
+        if let Some(password) = &opts.password
+            && password.chars().count() < f.min_password
+        {
+            return Err(Error::Usage(format!(
+                "{}: the password must have at least {} characters",
+                self.id, f.min_password
+            )));
+        }
         let domains = self.domains()?;
         let domain = match &opts.domain {
             Some(d) if domains.contains(d) => d.clone(),
@@ -367,17 +451,22 @@ impl Provider for MailTm {
         // "quietotter" passes), so a random name gets a few fresh tries.
         let attempts = if opts.user.is_some() { 1 } else { 4 };
         let mut address = String::new();
+        let mut expires_at = None;
         for attempt in 1..=attempts {
             let user = opts.user.clone().unwrap_or_else(random_user).to_lowercase();
             address = format!("{user}@{domain}");
-            let created = self.http.json::<Value>(|| {
-                self.http
-                    .client()
-                    .post(self.url("/accounts"))
-                    .json(&json!({ "address": address, "password": password }))
-            });
+            let mut body = json!({ "address": address, "password": password });
+            if let Some(secs) = f.expires_in {
+                body["expiresIn"] = json!(secs);
+            }
+            let created = self
+                .http
+                .json::<Value>(|| self.http.client().post(self.url("/accounts")).json(&body));
             match created {
-                Ok(_) => break,
+                Ok(v) => {
+                    expires_at = parse_date(&v["expiresAt"]);
+                    break;
+                }
                 // 422 = address already used or rejected.
                 Err(Error::BadResponse {
                     detail,
@@ -395,16 +484,42 @@ impl Provider for MailTm {
             }
         }
 
-        self.login(&address, &password)
+        let (token, account_id) = self.token(&address, &password)?;
+        let mut inbox = Inbox::new(
+            self.id,
+            address,
+            json!({ "password": password, "token": token, "account_id": account_id }),
+        );
+        inbox.expires_at = expires_at.or_else(|| self.default_expiry());
+        Ok(inbox)
     }
 
     fn login(&self, address: &str, password: &str) -> Result<Inbox> {
         let (token, account_id) = self.token(address, password)?;
-        Ok(Inbox::new(
+        let mut inbox = Inbox::new(
             self.id,
             address.to_string(),
             json!({ "password": password, "token": token, "account_id": account_id }),
-        ))
+        );
+        // DuckMail accounts expire: `/me` says when (best effort).
+        if self.flavor.expires_in.is_some()
+            && let Ok(me) = self.get_json(&mut inbox, "/me", &[])
+        {
+            inbox.expires_at = parse_date(&me["expiresAt"]);
+        }
+        // Unknown (or `/me` failed): at most the usual lifetime from now.
+        if inbox.expires_at.is_none() {
+            inbox.expires_at = self.default_expiry();
+        }
+        Ok(inbox)
+    }
+
+    fn owns_address(&self, address: &str) -> bool {
+        self.flavor.home_domain.is_some_and(|home| {
+            address
+                .rsplit_once('@')
+                .is_some_and(|(_, d)| d.eq_ignore_ascii_case(home))
+        })
     }
 
     fn list(&self, inbox: &mut Inbox) -> Result<Vec<Summary>> {
@@ -438,8 +553,11 @@ impl Provider for MailTm {
                         id: str_field(att, "id").to_string(),
                         filename: str_field(att, "filename").to_string(),
                         content_type: str_field(att, "contentType").to_string(),
-                        // In kilobytes, rounded up (19 bytes comes back as 1).
-                        size: att["size"].as_u64().map(|kb| kb * 1024),
+                        // mail.tm: in kilobytes, rounded up (19 bytes comes
+                        // back as 1); DuckMail: in bytes.
+                        size: att["size"]
+                            .as_u64()
+                            .map(|n| if self.flavor.size_in_kb { n * 1024 } else { n }),
                         url: match str_field(att, "downloadUrl") {
                             "" => None,
                             u if u.starts_with("http") => Some(u.to_string()),
@@ -618,7 +736,97 @@ mod tests {
             base: server.url(),
             mercure: Some(server.url()),
             http: Http::new("mailtm"),
+            flavor: MAIL_TM,
         }
+    }
+
+    fn duck(server: &Server) -> MailTm {
+        MailTm {
+            base: server.url(),
+            ..MailTm::duck()
+        }
+    }
+
+    #[test]
+    fn duckmail_accounts_use_its_own_rules() {
+        let mut s = Server::new();
+        s.mock("GET", "/domains")
+            .with_body(
+                r#"{"hydra:member":[{"domain":"duckmail.sbs","isVerified":true},
+                {"domain":"pending.shop","isVerified":false}],"hydra:totalItems":2}"#,
+            )
+            .create();
+        let p = duck(&s);
+        assert_eq!(p.domains().unwrap(), ["duckmail.sbs"]);
+        // Too short: refused before any request.
+        let short = CreateOpts {
+            user: Some("ab".into()),
+            ..Default::default()
+        };
+        assert!(matches!(p.create(&short), Err(Error::Usage(_))));
+        let weak = CreateOpts {
+            password: Some("12345".into()),
+            ..Default::default()
+        };
+        assert!(matches!(p.create(&weak), Err(Error::Usage(_))));
+        let accounts = s
+            .mock("POST", "/accounts")
+            .match_body(Matcher::PartialJson(json!({"expiresIn": 86400})))
+            .expect(1)
+            .with_status(201)
+            .with_body(
+                r#"{"id":"acc1","address":"otter@duckmail.sbs",
+                "expiresAt":"2026-12-07T04:06:04.3428Z"}"#,
+            )
+            .create();
+        s.mock("POST", "/token")
+            .with_body(r#"{"id":"acc1","token":"jwt"}"#)
+            .create();
+        let opts = CreateOpts {
+            user: Some("otter".into()),
+            ..Default::default()
+        };
+        let inbox = p.create(&opts).unwrap();
+        accounts.assert();
+        assert_eq!(inbox.address, "otter@duckmail.sbs");
+        assert_eq!(inbox.expires_at.unwrap().timestamp(), 1796616364);
+        assert!(p.owns_address("x@DuckMail.sbs"));
+        assert!(!p.owns_address("x@niceground.shop"));
+        assert!(p.push(&inbox).is_none());
+        // A taken address: DuckMail's `{error, message}` is quoted.
+        s.mock("POST", "/accounts")
+            .with_status(422)
+            .with_body(
+                r#"{"error":"Unprocessable Entity","message":"Email address already exists"}"#,
+            )
+            .create();
+        let taken = p.create(&opts).unwrap_err().to_string();
+        assert!(taken.contains("Email address already exists"), "{taken}");
+    }
+
+    #[test]
+    fn duckmail_attachment_sizes_are_bytes() {
+        let mut s = Server::new();
+        s.mock("GET", "/messages/m1")
+            .with_body(
+                json!({"id": "m1", "from": {"address": "a@b.c", "name": "A"}, "to": [],
+                    "subject": "Receipt", "text": "Attached.", "html": [""],
+                    "attachments": [{"id": "0", "filename": "r.pdf",
+                        "contentType": "application/pdf", "size": 608,
+                        "downloadUrl": "/serve/mailbox/u/m1/attach/0/r.pdf"}],
+                    "createdAt": "2026-12-06T04:06:12.63625718Z"})
+                .to_string(),
+            )
+            .create();
+        let p = duck(&s);
+        let mut inbox = Inbox::new("duckmail", "u@duckmail.sbs".into(), json!({"token": "t"}));
+        let msg = p.get(&mut inbox, "m1").unwrap();
+        assert_eq!(msg.html, None);
+        assert_eq!(msg.attachments[0].size, Some(608));
+        assert_eq!(
+            msg.attachments[0].url.as_deref(),
+            Some(format!("{}/serve/mailbox/u/m1/attach/0/r.pdf", s.url()).as_str())
+        );
     }
 
     #[test]

@@ -25,7 +25,7 @@ tmpmail otp --wait --include-existing    # waits for the mail, then prints 48291
 
 ## Highlights
 
-- **Six free services, automatic fallback.** mail.tm, DropMail, Guerrilla Mail and
+- **Seven free services, automatic fallback.** mail.tm, DropMail, DuckMail and
   [others](#providers); if one is down, tmpmail uses the next.
 - **Mail arrives live**, within about a second on mail.tm and DropMail.
 - **For scripts and CI:** a code in one line. `otp --wait` and `wait --link` block until the
@@ -420,12 +420,12 @@ tmpmail new -d yomail.info             # an address on that domain
 ```
 
 If a site refuses one disposable domain, try another. Your own username works on mail.tm,
-mail.gw, Guerrilla Mail and Maildrop.
+DuckMail, mail.gw, Guerrilla Mail and Maildrop.
 
 ### Choose the provider
 
 `tmpmail new` tries the services in this order and uses the first one that works:
-`mailtm, dropmail, tempmail_lol, mailgw, guerrilla`. To pick one, or change the order:
+`mailtm, dropmail, duckmail, tempmail_lol, mailgw, guerrilla`. To pick one, or change the order:
 
 ```sh
 tmpmail new -p guerrilla               # only Guerrilla Mail
@@ -498,8 +498,8 @@ before `@`.
 
 ### Log back in
 
-mail.tm and mail.gw inboxes are real accounts that last until you delete them. Set a
-password to use one on their website too, or log in to one you made there:
+mail.tm and mail.gw inboxes are real accounts that last until you delete them (DuckMail's,
+24 hours). Set a password to use one on their website too, or log in to one you made there:
 
 ```sh
 tmpmail new -p mailtm --password 'correct horse'
@@ -588,6 +588,7 @@ service, 1secmail, has shut down. This is a rewrite, and its old flags still wor
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | [mail.tm](https://mail.tm) `mailtm` | until deleted; mail kept 7 days | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | password |
 | [DropMail.me](https://dropmail.me) `dropmail` | renewed while used | | ✓ | ✓ | ✓ | | ✓ | automatic |
+| [DuckMail](https://duckmail.sbs) `duckmail` | 24 hours | ✓ | ✓ | ✓ | | ✓ | ✓ | password |
 | [Guerrilla Mail](https://www.guerrillamail.com) `guerrilla` | mail kept 60 min | ✓ | ✓ | ✓ | | ✓ | | automatic |
 | [tempmail.lol](https://tempmail.lol) `tempmail_lol` | 1 hour | | | | | | | |
 | [mail.gw](https://mail.gw) `mailgw` | until deleted; mail kept 7 days | ✓ | ✓ | ✓ | | ✓ | ✓ | password |
@@ -623,7 +624,7 @@ Thanks to **mail.tm** for its free API; as its terms ask, this program links bac
 | `delete ID`, `delete --all` | Delete messages |
 | `whoami`, `copy`, `qr` | Show / copy / show as QR code the active address |
 | `inboxes [--prune]`, `use ADDR`, `-i ADDR` | Manage several inboxes |
-| `login ADDR --password PW` | Use an existing mail.tm / mail.gw account |
+| `login ADDR --password PW` | Use an existing mail.tm / mail.gw / DuckMail account |
 | `rotate [--keep]` | Replace the active address with a fresh one |
 | `domains [-p PROVIDER]`, `providers [--check]` | Domains, and which services are up |
 | `tui` | Full-screen view, updated live |
@@ -672,7 +673,8 @@ http_timeout = 20                     # seconds per request to a service
 tempmail_lol_key = "tempmail.…"       # your own key, see Choose the provider
 ```
 
-An unknown key is ignored with a warning. A bad value is an error. A config file with a key
+An unknown key is ignored with a warning. A bad value is an error (a `tempmail_lol_key` that
+can't be a key is ignored with a warning, as only tempmail.lol needs it). A config file with a key
 in it should be readable by you only (`chmod 600`); tmpmail warns when it isn't.
 
 Environment: `TMPMAIL_PROVIDER` (comma list), `TMPMAIL_TIMEOUT`, `TMPMAIL_POLL_INTERVAL`,

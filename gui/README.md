@@ -134,7 +134,7 @@ a safe HTML preview in light or dark, and the TUI's actions and keys. Released o
 What each provider allows decides what's shown: Delete (message) is hidden for DropMail and
 tempmail.lol; Attachments for tempmail.lol and Maildrop; the domain picker for tempmail.lol
 and Maildrop; the username field for DropMail and tempmail.lol; Source shows the raw message
-on mail.tm, mail.gw, DropMail and Maildrop and the HTML elsewhere. Deleting an inbox at a
+on mail.tm, mail.gw, DuckMail, DropMail and Maildrop and the HTML elsewhere. Deleting an inbox at a
 provider that can't (DropMail, tempmail.lol, Maildrop) only forgets it here.
 
 ### Keyboard shortcuts

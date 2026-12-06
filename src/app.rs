@@ -543,7 +543,7 @@ impl App {
         let mut skipped = Vec::new();
         for p in candidates {
             if let Some(why) = p.setup_missing() {
-                skipped.push(format!("{} skipped: {why}", p.id()));
+                skipped.push(format!("skipped {} ({why})", p.id()));
                 continue;
             }
             match p.create(opts) {
@@ -559,10 +559,12 @@ impl App {
                     self.warn(&format!("{e}, trying the next provider"));
                     failures.push((p.id(), e));
                 }
-                // Its key was removed meanwhile (the desktop app's settings).
-                Err(Error::Usage(_)) if p.setup_missing().is_some() => {
-                    let why = p.setup_missing().unwrap_or_default();
-                    skipped.push(format!("{} skipped: {why}", p.id()));
+                // The options don't suit this one (DuckMail's shortest
+                // username or password), or its key was removed meanwhile
+                // (the desktop app's settings): the next may do.
+                Err(Error::Usage(why)) => {
+                    let why = p.setup_missing().map_or(why, |s| format!("{} {s}", p.id()));
+                    skipped.push(format!("skipped {why}"));
                 }
                 // A requested domain may belong to a later provider.
                 Err(e @ Error::DomainUnavailable { .. }) => unavailable.push(e.to_string()),
@@ -1083,7 +1085,7 @@ mod tests {
         assert_eq!(e.exit_code(), 64, "{e}");
         let text = e.to_string();
         assert!(
-            text.contains("tempmail_lol skipped: needs your own free API key"),
+            text.contains("skipped tempmail_lol (needs your own free API key"),
             "{text}"
         );
         assert!(text.contains("TMPMAIL_TEMPMAIL_LOL_KEY"), "{text}");

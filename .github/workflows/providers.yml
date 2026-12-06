@@ -1,9 +1,16 @@
 # Daily check that the free providers still work, so a dead backend is
 # noticed before users hit it (the way 1secmail broke the original tmpmail).
-# It runs on Linux, macOS and Windows. A run (and the badge) fails only when
-# every provider is down from one of them, or tmpmail doesn't build there. Any
-# provider failing on any OS opens an issue labelled `provider-down` (or
-# comments on the open one); the next run where all of them pass closes it.
+# It runs on Linux, macOS and Windows. A provider is down when `tmpmail new`
+# fails with it (scripts/smoke.sh's FAIL lines), even if its API answers
+# `providers --check` (Maildrop, public and outside the fallback, is checked
+# by listing an inbox). A run (and the badge) fails only when every provider
+# of the fallback is down from one of them, or tmpmail doesn't build there. Any provider down on
+# any OS opens an issue labelled `provider-down` (or comments on the open
+# one), naming the providers; the next run where all of them pass closes it.
+# Mail delivery isn't tested: GitHub's runners can't send on port 25.
+# tempmail.lol needs an API key: it is tested only when the repository has a
+# TMPMAIL_TEMPMAIL_LOL_KEY secret (a free account's key; Actions masks it in
+# logs, and pull requests from forks don't get it), and skipped otherwise.
 name: providers
 on:
   schedule:
@@ -32,6 +39,8 @@ jobs:
       # Windows it is Git Bash.
       - run: ./scripts/smoke.sh 2>&1 | tee smoke.log
         shell: bash
+        env:
+          TMPMAIL_TEMPMAIL_LOL_KEY: ${{ secrets.TMPMAIL_TEMPMAIL_LOL_KEY }}
       - name: Record the result
         if: always()
         shell: bash
@@ -65,10 +74,12 @@ jobs:
             d="logs/smoke-$os"
             status="$(cat "$d/status" 2>/dev/null || echo "no result")"
             fails="$(grep '^FAIL' "$d/smoke.log" 2>/dev/null || true)"
+            # The providers whose `new` (or `ls`) failed, by id.
+            down="$(echo "$fails" | awk 'NF { print $2 }' | sort -u | paste -sd, - | sed 's/,/, /g')"
             if [ "$status" != success ]; then
-              echo "- $os: the check failed ($status)" >> summary.txt
+              echo "- $os: the check failed ($status)${down:+; down: $down}" >> summary.txt
             elif [ -n "$fails" ]; then
-              echo "- $os: some providers are down" >> summary.txt
+              echo "- $os: down (\`tmpmail new\` fails): $down" >> summary.txt
             else
               continue
             fi

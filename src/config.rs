@@ -59,7 +59,7 @@ pub struct Config {
     /// Set when the file holds a key and other users can read it.
     #[serde(skip)]
     exposed_key: bool,
-    /// Why the file's key was ignored (it can't be one).
+    /// Which key was ignored, and why (it can't be one).
     #[serde(skip)]
     bad_key: Option<String>,
 }
@@ -187,17 +187,28 @@ impl Config {
             cfg.http_timeout = Some(t);
         }
         // The environment's key wins; the file's is checked only if used.
-        if let Ok(v) = std::env::var(TEMPMAIL_LOL_KEY_ENV)
-            && let Some(key) =
-                ApiKey::new(&v).map_err(|e| Error::Usage(format!("{TEMPMAIL_LOL_KEY_ENV}: {e}")))?
-        {
+        // One that can't be a key is ignored with a warning: only
+        // tempmail.lol needs it, the rest still works.
+        let env_key = match std::env::var(TEMPMAIL_LOL_KEY_ENV).map(|v| ApiKey::new(&v)) {
+            Ok(Ok(key)) => key,
+            Ok(Err(e)) => {
+                cfg.bad_key = Some(format!("{TEMPMAIL_LOL_KEY_ENV} is ignored: {e}"));
+                None
+            }
+            Err(_) => None,
+        };
+        if let Some(key) = env_key {
             cfg.tempmail_lol_key = Some(key);
         } else if let Some(key) = &cfg.tempmail_lol_key
             && let Err(e) = ApiKey::new(key.expose())
         {
-            // Only tempmail.lol needs it: the rest still works.
             cfg.tempmail_lol_key = None;
-            cfg.bad_key = Some(e);
+            let file = cfg
+                .source
+                .as_ref()
+                .map_or("the config".into(), |p| p.display().to_string());
+            cfg.bad_key
+                .get_or_insert(format!("tempmail_lol_key in {file} is ignored: {e}"));
         }
 
         Ok(cfg)
@@ -218,8 +229,10 @@ impl Config {
                 .filter(|k| !old.unknown.contains_key(*k)),
             self.exposed_key && !old.exposed_key,
         );
-        if self.bad_key.is_some() && self.bad_key == old.bad_key {
-            out.retain(|w| !w.contains("tempmail_lol_key in") || !w.contains("is ignored"));
+        if let Some(bad) = &self.bad_key
+            && old.bad_key.as_ref() == Some(bad)
+        {
+            out.retain(|w| *w != format!("tmpmail: {bad}"));
         }
         out
     }
@@ -237,10 +250,8 @@ impl Config {
         let mut out: Vec<String> = keys
             .map(|k| format!("tmpmail: unknown key {k:?} in {file}, ignored"))
             .collect();
-        if let Some(why) = &self.bad_key {
-            out.push(format!(
-                "tmpmail: tempmail_lol_key in {file} is ignored: {why}"
-            ));
+        if let Some(bad) = &self.bad_key {
+            out.push(format!("tmpmail: {bad}"));
         }
         if exposed_key {
             out.push(format!(

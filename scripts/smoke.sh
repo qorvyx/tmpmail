@@ -1,6 +1,11 @@
 #!/usr/bin/env sh
 # Live smoke test against the real providers. Creates throwaway inboxes in an
-# isolated state dir, then deletes them. Sends no mail.
+# isolated state dir, then deletes them. Sends no mail: GitHub's runners (and
+# many home networks) can't send on port 25, so a provider that makes inboxes
+# but loses incoming mail (Guerrilla's empty bodies) can't be caught here;
+# `tmpmail providers` marks such a provider degraded instead.
+# A provider counts as working only when `new` and `ls` work: `providers
+# --check` only tells whether its API answers.
 # Exits non-zero only when every provider fails: tmpmail falls back to the next
 # provider, so one being down still leaves it working.
 set -eu
@@ -19,17 +24,27 @@ export TMPMAIL_STATE_DIR="$dir" TMPMAIL_CONFIG="$dir/no-config.toml"
 
 "$bin" providers --check
 ok=0
-for p in mailtm dropmail guerrilla tempmail_lol; do
-    if addr=$("$bin" new -q -p "$p" 2>&1); then
+# Maildrop is public and not in `new`'s fallback: checked (its `new` sends no
+# request, so its listing is the check) but not counted as a working provider.
+for p in mailtm dropmail duckmail guerrilla tempmail_lol mailgw maildrop; do
+    key="$(printf %s "${TMPMAIL_TEMPMAIL_LOL_KEY:-}" | tr -d '[:space:]')"
+    if [ "$p" = tempmail_lol ] && [ -z "$key" ]; then
+        echo "skip  $p  no API key (TMPMAIL_TEMPMAIL_LOL_KEY) set"
+        continue
+    fi
+    # Errors apart from the address: Maildrop's public-inbox warning
+    # must not end up in it.
+    if addr=$("$bin" new -q -p "$p" 2>"$state/err"); then
         if "$bin" -q -i "$addr" ls >/dev/null; then
-            echo "ok    $p  $addr"; ok=$((ok + 1))
+            echo "ok    $p  $addr"
+            [ "$p" = maildrop ] || ok=$((ok + 1))
         else
             echo "FAIL  $p  list"
         fi
         "$bin" -q drop "$addr" 2>/dev/null || true
     else
-        echo "FAIL  $p  $addr"
+        echo "FAIL  $p  $(cat "$state/err")"
     fi
 done
-echo "$ok provider(s) working"
+echo "$ok provider(s) in the fallback working"
 [ "$ok" -gt 0 ]

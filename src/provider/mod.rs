@@ -65,7 +65,8 @@ pub fn all() -> impl Iterator<Item = &'static str> {
 
 /// What holds a message open back in a front end (the TUI or the desktop
 /// app): its worker thread, which sends one request at a time, waiting out
-/// a provider's rate limit (it answered 429) before trying again. The
+/// a provider's rate limit (it answered 429) before trying again, or a
+/// few seconds to keep to its pace (mail.tm's request limit). The
 /// waiting provider's id and the seconds until it tries (rounded up);
 /// `None` when the worker isn't waiting. Sleeps on other threads (push
 /// connections, the TUI's inline-image thread, the desktop app's

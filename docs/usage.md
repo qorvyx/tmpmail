@@ -139,6 +139,12 @@ wait (with 10 s for the provider's clock) counts as new once the inbox can be li
 `-a`, an inbox whose provider is down at the start is handled the same way. A provider that is down or refuses
 the login at the start of a single-inbox wait still ends it with exit 3.
 
+mail.tm allows 40 requests a minute from one address, so tmpmail sends it at most 32 a
+minute (per running tmpmail, the desktop app or the TUI included). Checking several mail.tm
+inboxes often (`watch -a` without push, a short `--interval`, the desktop app with push off)
+then spaces the checks out instead of being refused: a request waits a few seconds at most,
+else it is held back like a rate-limited one (see above). Push isn't counted.
+
 | Option | Short | Explanation |
 |---|---|---|
 | `--all-inboxes` | `-a` | Wait on **every** saved inbox at once. The first matching message in any of them wins, and tmpmail tells you which address received it. Can't be combined with `-i`. |

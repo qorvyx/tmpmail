@@ -634,7 +634,8 @@ impl Provider for MailTm {
             url: format!("{}/.well-known/mercure", self.mercure.as_ref()?),
             topic: format!("/accounts/{account}"),
             token: inbox.cred_str("token")?.to_string(),
-            http: self.http.clone(),
+            // The hub is its own host, outside the API's request limit.
+            http: self.http.unpaced(),
         }))
     }
 

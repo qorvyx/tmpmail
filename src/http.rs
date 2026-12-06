@@ -48,7 +48,8 @@ fn record_retry_after(provider: &'static str, wait: Option<Duration>) {
     }
 }
 
-/// Requests sleeping out a rate limit in [`Http::send`]'s own retries: the
+/// Requests sleeping out a rate limit in [`Http::send`]'s own retries (or
+/// keeping to a provider's pace, [`pace`]): the
 /// provider, when the sleep ends, and whether it is the front end's worker
 /// thread that sleeps (see [`mark_worker_thread`]).
 type Sleep = (&'static str, std::time::Instant, bool);
@@ -125,6 +126,76 @@ fn has_retry_after(provider: &str) -> bool {
         .any(|(p, _)| *p == provider)
 }
 
+/// Providers that announce a request limit low enough for normal use to
+/// reach it, and the pace kept for them: at most this many requests in
+/// any such window, per process. mail.tm sends `ratelimit-policy: 40;
+/// w=60` (and answers 429 past it); a little under it leaves room for
+/// another tmpmail on the same machine.
+fn pace_of(provider: &str) -> Option<(usize, Duration)> {
+    match provider {
+        // Not in tests: their mock servers set no limit, and many share
+        // this process.
+        #[cfg(not(test))]
+        "mailtm" => Some((32, Duration::from_secs(60))),
+        #[cfg(test)]
+        "pace-test" => Some((3, Duration::from_millis(600))),
+        #[cfg(test)]
+        "pace-long" => Some((1, Duration::from_secs(60))),
+        _ => None,
+    }
+}
+
+/// When each paced provider's recent requests were sent.
+static SENT: Mutex<Vec<(&'static str, std::collections::VecDeque<std::time::Instant>)>> =
+    Mutex::new(Vec::new());
+
+/// The longest [`pace`] sleeps for a request; past it, the request is
+/// refused as rate limited instead, with the time to wait recorded like a
+/// `Retry-After`, so a `wait` keeps to its own timeout and its other
+/// inboxes, and the front ends hold the inbox back.
+const MAX_PACE_SLEEP: Duration = Duration::from_secs(3);
+
+/// Waits, if needed (up to [`MAX_PACE_SLEEP`]), until `provider` may be
+/// sent another request within its pace ([`pace_of`]), then counts it. The
+/// wait is a rate-limit sleep like a 429's (the front ends show it).
+fn pace(provider: &'static str) -> Result<()> {
+    let Some((max, window)) = pace_of(provider) else {
+        return Ok(());
+    };
+    loop {
+        let wait = {
+            let mut all = SENT.lock().unwrap_or_else(PoisonError::into_inner);
+            let i = match all.iter().position(|(p, _)| *p == provider) {
+                Some(i) => i,
+                None => {
+                    all.push((provider, Default::default()));
+                    all.len() - 1
+                }
+            };
+            let sent = &mut all[i].1;
+            let now = std::time::Instant::now();
+            while sent
+                .front()
+                .is_some_and(|t| now.duration_since(*t) >= window)
+            {
+                sent.pop_front();
+            }
+            if sent.len() < max {
+                sent.push_back(now);
+                return Ok(());
+            }
+            window - now.duration_since(sent[0])
+        };
+        if wait > MAX_PACE_SLEEP {
+            record_retry_after(provider, Some(wait));
+            return Err(Error::RateLimited {
+                provider: provider.to_string(),
+            });
+        }
+        sleep_out(provider, wait);
+    }
+}
+
 /// A `Retry-After` in seconds (the HTTP-date form isn't read).
 fn retry_after_header(resp: &Response) -> Option<u64> {
     resp.headers()
@@ -194,11 +265,25 @@ fn stream_client(idle: Duration) -> Client {
 #[derive(Clone)]
 pub struct Http {
     provider: &'static str,
+    /// Kept within the provider's pace ([`pace_of`]); not for a push
+    /// stream, on its own host and limit.
+    paced: bool,
 }
 
 impl Http {
     pub fn new(provider: &'static str) -> Self {
-        Http { provider }
+        Http {
+            provider,
+            paced: true,
+        }
+    }
+
+    /// The same provider's requests, outside its pace (a push stream).
+    pub fn unpaced(&self) -> Self {
+        Http {
+            paced: false,
+            ..self.clone()
+        }
     }
 
     /// The shared client (a cheap handle to the same connection pool).
@@ -217,6 +302,9 @@ impl Http {
     pub fn send(&self, build: impl Fn() -> RequestBuilder) -> Result<Response> {
         let mut attempt = 0;
         loop {
+            if self.paced {
+                pace(self.provider)?;
+            }
             let resp = build().send().map_err(|e| self.transport_error(e))?;
             let status = resp.status();
             if status == StatusCode::TOO_MANY_REQUESTS && attempt < MAX_RETRIES {
@@ -459,6 +547,30 @@ fn snippet(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paced_provider_is_kept_under_its_limit() {
+        let start = std::time::Instant::now();
+        for _ in 0..3 {
+            pace("pace-test").unwrap();
+        }
+        assert!(start.elapsed() < Duration::from_millis(300));
+        // The fourth waits for the first to leave the window.
+        pace("pace-test").unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(600));
+        // A long wait isn't slept: refused, with the time recorded.
+        pace("pace-long").unwrap();
+        let start = std::time::Instant::now();
+        assert!(matches!(pace("pace-long"), Err(Error::RateLimited { .. })));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(retry_after("pace-long").is_some_and(|d| d > Duration::from_secs(50)));
+        // Unpaced providers never wait.
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            pace("dropmail").unwrap();
+        }
+        assert!(start.elapsed() < Duration::from_millis(100));
+    }
 
     #[test]
     fn a_request_sleeping_out_a_rate_limit_can_be_seen() {

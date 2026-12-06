@@ -76,7 +76,7 @@ Creates an address, saves it and makes it active. Alias: `generate`. Old flag: `
 | `ADDRESS` | | Full address you want, e.g. `tmpmail new otter42@maxxspace.com`. Same as `-u otter42 -d maxxspace.com`. |
 | `--user NAME` | `-u` | The part before `@`. Random and readable by default (`quietotter482`). Only providers that allow choosing it are used: mail.tm, mail.gw, Guerrilla, Maildrop. Refused (exit 64, before anything is created) if it is another inbox's label. |
 | `--domain DOMAIN` | `-d` | The part after `@`. See `tmpmail domains` for choices. tmpmail asks every provider for its domains at once and goes straight to one that has it, so `-d` works without `-p`. If none that answered has it, that's exit 64; if some couldn't be reached, exit 3 names them. Maildrop's `maildrop.cc` is the exception: Maildrop is left out of the fallback (its inboxes are public), so `-d maildrop.cc` or `new NAME@maildrop.cc` asks you to add `-p maildrop` (exit 64; the MCP server's `create_inbox` and the apps ask for that provider too). An empty username or domain (`new foo@`) is a usage error too. |
-| `--provider ID` | `-p` | Use only this provider (no fallback): `mailtm`, `mailgw`, `dropmail`, `guerrilla`, `tempmail_lol`, `maildrop`. |
+| `--provider ID` | `-p` | Use only this provider (no fallback): `mailtm`, `mailgw`, `dropmail`, `guerrilla`, `tempmail_lol`, `maildrop`. `tempmail_lol` needs your own API key (see [`TMPMAIL_TEMPMAIL_LOL_KEY`](#environment-variables)); without one it is a usage error (exit 64), and the fallback skips it, naming it in the error if no other provider works. A key tempmail.lol refuses is exit 3 with the same hint. |
 | `--label NAME` | `-l` | A nickname for the inbox, used later with `-i NAME`. Example: `-l github`. Refused (exit 64, before anything is created) if another inbox already has it, or has it as its address or local part. |
 | `--password PW` | | Password for the mail.tm/mail.gw account, so you can log in later on the mail.tm website. Random by default. Also `TMPMAIL_PASSWORD`. |
 | `--copy` | `-c` | Also copy the new address to the clipboard. If that fails (no clipboard tool, or it exits with an error), the address is still saved and printed, a warning goes to stderr, and the exit code stays 0. |
@@ -380,6 +380,9 @@ by `new`). It also shows what each one supports:
 |---|---|
 | `--check` | Contact each provider now and show `ok` with the response time, or `DOWN` with the reason. |
 
+A provider that can't make inboxes as tmpmail is set up says what it needs after its
+lifetime (tempmail.lol without a key: `needs your own free API key`).
+
 ### `mcp`: server for AI agents
 
 Runs a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout, so
@@ -537,6 +540,7 @@ These still work when used as the **first** argument, so old scripts keep runnin
 | `TMPMAIL_STATE_DIR` | Where inboxes are stored. Default `~/.local/state/tmpmail`. |
 | `TMPMAIL_CONFIG` | Config file path. Default `~/.config/tmpmail/config.toml`. Unknown keys in it are ignored with a warning on stderr (not with `-q` or `--json`); a known key with a bad value is an error. tmpmail 0.2.0 and earlier refuse unknown config keys; 0.3.0 and later warn. |
 | `TMPMAIL_DROPMAIL_TOKEN` | Your own DropMail API token, if DropMail asks for a captcha. |
+| `TMPMAIL_TEMPMAIL_LOL_KEY` | Your own tempmail.lol API key (a free account at [tempmail.lol/account](https://tempmail.lol/account)); tempmail.lol makes inboxes only with one. Wins over `tempmail_lol_key` in the config file. It is sent only to tempmail.lol's API (or to a server on this machine that `TMPMAIL_TEMPMAIL_LOL_URL` names, for testing), in the `Authorization` header when an inbox is created, and never printed (not in `--json`, errors or `providers`). Keep a config file holding it readable by you only (`chmod 600`): tmpmail warns when others can read it. |
 | `TMPMAIL_PUSH` | `0` turns off push in `wait`/`watch` (see [`wait`](#wait-wait-for-a-message)). Default `1`. |
 | `PAGER` | Pager for long messages in `read`, unless `pager` is set in the config. Default `less` (on Windows, printing directly when `less` isn't installed). |
 | `TMPMAIL_HTTP_TIMEOUT` | Seconds before a single request to a provider gives up. Default 20, or `http_timeout` in the config file (new in 0.3.0). Like `http_timeout`, it must be a whole number from 1 to 86400; anything else is a usage error (exit 64). |

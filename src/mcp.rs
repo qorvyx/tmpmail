@@ -798,7 +798,8 @@ fn tools() -> Vec<Value> {
                 "provider": { "type": "string", "enum": provider::all().collect::<Vec<_>>(),
                               "description": "Force one provider (default: first that works). \
                                               maildrop inboxes are public: anyone who knows the \
-                                              address can read them." },
+                                              address can read them. tempmail_lol works only once \
+                                              the user has set their own API key." },
                 "user": { "type": "string", "description": "Local part to ask for (random if omitted)." },
                 "domain": { "type": "string", "description": "Domain to ask for." },
                 "label": { "type": "string", "description": "A name to find the inbox by later." },

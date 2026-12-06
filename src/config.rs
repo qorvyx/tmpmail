@@ -47,12 +47,65 @@ pub struct Config {
     /// Seconds before a single request to a provider gives up (default 20;
     /// `TMPMAIL_HTTP_TIMEOUT` wins over it).
     pub http_timeout: Option<u64>,
+    /// The user's own tempmail.lol API key (`TMPMAIL_TEMPMAIL_LOL_KEY` wins
+    /// over it). A secret: its `Debug` prints no key.
+    #[serde(deserialize_with = "optional_key")]
+    pub tempmail_lol_key: Option<ApiKey>,
     /// Top-level keys this version doesn't know (names only), ignored.
     #[serde(flatten)]
     unknown: BTreeMap<String, IgnoredAny>,
     /// The file this was read from, for the warnings.
     #[serde(skip)]
     source: Option<PathBuf>,
+    /// Set when the file holds a key and other users can read it.
+    #[serde(skip)]
+    exposed_key: bool,
+}
+
+/// The environment variable that holds a tempmail.lol API key.
+pub const TEMPMAIL_LOL_KEY_ENV: &str = "TMPMAIL_TEMPMAIL_LOL_KEY";
+
+/// A provider's API key: printed by neither `Debug` nor `Display`, so it
+/// can't end up in a log, an error or a crash report by accident. The
+/// value is reached only through [`ApiKey::expose`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct ApiKey(String);
+
+impl ApiKey {
+    /// A key as given, trimmed; `None` when it is empty. Refused when it
+    /// has characters an HTTP header can't carry (the error doesn't quote
+    /// it).
+    pub fn new(key: &str) -> std::result::Result<Option<Self>, String> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Ok(None);
+        }
+        if !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("an API key can only have visible ASCII characters, no spaces".to_string());
+        }
+        Ok(Some(ApiKey(key.to_string())))
+    }
+
+    /// The key itself, to send to its provider and nowhere else.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A key in the config file, trimmed: an empty string is no key. It is
+/// checked in [`Config::load`], not here: a TOML error quotes its line.
+fn optional_key<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<ApiKey>, D::Error> {
+    let s = String::deserialize(d)?;
+    let s = s.trim();
+    Ok((!s.is_empty()).then(|| ApiKey(s.to_string())))
+}
+
+impl std::fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApiKey(redacted)")
+    }
 }
 
 impl Config {
@@ -69,6 +122,7 @@ impl Config {
                 Ok(s) => {
                     let mut cfg = Self::parse(&s)
                         .with_context(|| format!("invalid config {}", path.display()))?;
+                    cfg.exposed_key = cfg.tempmail_lol_key.is_some() && readable_by_others(&path);
                     cfg.source = Some(path);
                     cfg
                 }
@@ -112,6 +166,16 @@ impl Config {
             check_http_timeout(t, "TMPMAIL_HTTP_TIMEOUT")?;
             cfg.http_timeout = Some(t);
         }
+        // The environment's key wins; the file's is checked only if used.
+        if let Ok(v) = std::env::var(TEMPMAIL_LOL_KEY_ENV)
+            && let Some(key) =
+                ApiKey::new(&v).map_err(|e| Error::Usage(format!("{TEMPMAIL_LOL_KEY_ENV}: {e}")))?
+        {
+            cfg.tempmail_lol_key = Some(key);
+        } else if let Some(key) = &cfg.tempmail_lol_key {
+            ApiKey::new(key.expose())
+                .map_err(|e| Error::Usage(format!("tempmail_lol_key in the config: {e}")))?;
+        }
 
         Ok(cfg)
     }
@@ -119,7 +183,7 @@ impl Config {
     /// One warning per top-level key this version doesn't know (and
     /// ignores), in order, for the front ends to show.
     pub fn warnings(&self) -> Vec<String> {
-        self.warnings_for(self.unknown.keys())
+        self.warnings_for(self.unknown.keys(), self.exposed_key)
     }
 
     /// The warnings for unknown keys that `old` didn't have, so a reload
@@ -129,17 +193,30 @@ impl Config {
             self.unknown
                 .keys()
                 .filter(|k| !old.unknown.contains_key(*k)),
+            self.exposed_key && !old.exposed_key,
         )
     }
 
-    fn warnings_for<'a>(&self, keys: impl Iterator<Item = &'a String>) -> Vec<String> {
+    fn warnings_for<'a>(
+        &self,
+        keys: impl Iterator<Item = &'a String>,
+        exposed_key: bool,
+    ) -> Vec<String> {
         let file = self
             .source
             .as_ref()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "the config".into());
-        keys.map(|k| format!("tmpmail: unknown key {k:?} in {file}, ignored"))
-            .collect()
+        let mut out: Vec<String> = keys
+            .map(|k| format!("tmpmail: unknown key {k:?} in {file}, ignored"))
+            .collect();
+        if exposed_key {
+            out.push(format!(
+                "tmpmail: {file} holds tempmail_lol_key and other users can read it; \
+                 make it yours only (chmod 600 {file})"
+            ));
+        }
+        out
     }
 
     /// Reads a config file's text, without the environment overrides.
@@ -194,6 +271,22 @@ fn check_http_timeout(secs: u64, what: &str) -> Result<()> {
         Err(Error::Usage(format!(
             "{what} must be from 1 to {MAX_HTTP_TIMEOUT} seconds, got {secs}"
         )))
+    }
+}
+
+/// Whether users other than the owner may read `path` (always false where
+/// there are no Unix permissions: on Windows the config is in the user's
+/// own profile).
+fn readable_by_others(path: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o044 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
     }
 }
 
@@ -269,6 +362,53 @@ mod tests {
         assert!(cfg.warnings().is_empty());
         let text = format!("http_timeout = {}\n", cfg.http_timeout.unwrap());
         assert_eq!(Config::parse(&text).unwrap().http_timeout, Some(45));
+    }
+
+    #[test]
+    fn api_keys_are_checked_and_never_printed() {
+        let cfg = Config::parse("tempmail_lol_key = \"tempmail.20260101.abc\"\n").unwrap();
+        let key = cfg.tempmail_lol_key.as_ref().unwrap();
+        assert_eq!(key.expose(), "tempmail.20260101.abc");
+        assert!(cfg.warnings().is_empty());
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("20260101"), "{debug}");
+        // Checked by `load`, which doesn't quote it (a TOML error would).
+        assert!(ApiKey::new("a b").is_err());
+        assert!(ApiKey::new("a\nb").is_err());
+        assert!(!ApiKey::new("secret\u{7}x").unwrap_err().contains("secret"));
+        assert!(Config::parse("tempmail_lol_key = 1\n").is_err());
+        assert_eq!(ApiKey::new("  ").unwrap(), None);
+        assert!(
+            Config::parse("tempmail_lol_key = \"\"\n")
+                .unwrap()
+                .tempmail_lol_key
+                .is_none()
+        );
+        assert_eq!(ApiKey::new(" k ").unwrap().unwrap().expose(), "k");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_in_a_file_others_can_read_is_warned_about() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "tempmail_lol_key = \"k\"\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(readable_by_others(&path));
+        let cfg = Config {
+            exposed_key: true,
+            source: Some(path.clone()),
+            ..Config::default()
+        };
+        assert!(
+            cfg.warnings()[0].contains("chmod 600"),
+            "{:?}",
+            cfg.warnings()
+        );
+        assert!(cfg.new_warnings(&cfg).is_empty());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(!readable_by_others(&path));
     }
 
     #[test]

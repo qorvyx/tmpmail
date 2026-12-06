@@ -118,10 +118,7 @@ pub fn init(shared: State<'_, Arc<Shared>>) -> Result<Value, String> {
     #[cfg(not(debug_assertions))]
     let probe: Option<Value> = None;
 
-    let providers: Vec<Value> = provider::all()
-        .filter_map(|id| provider::get(id).ok())
-        .map(|p| json!({ "id": p.id(), "name": p.name(), "caps": p.caps() }))
-        .collect();
+    let providers = provider_list();
     send(&shared, Req::Refresh)?;
     let reveal = {
         let mut pending = shared.pending.lock().expect("pending lock");
@@ -136,6 +133,22 @@ pub fn init(shared: State<'_, Arc<Shared>>) -> Result<Value, String> {
         "drag": drag::SUPPORTED,
         "reveal": reveal,
     }))
+}
+
+/// Every provider with what it can do, and what it still needs (an API
+/// key), for the new inbox dialog.
+fn provider_list() -> Vec<Value> {
+    provider::all()
+        .filter_map(|id| provider::get(id).ok())
+        .map(|p| {
+            json!({
+                "id": p.id(),
+                "name": p.name(),
+                "caps": p.caps(),
+                "setup": p.setup_missing(),
+            })
+        })
+        .collect()
 }
 
 /// The domains a provider offers, for the new inbox dialog.
@@ -482,8 +495,13 @@ pub fn save_settings(
     app: AppHandle,
     shared: State<'_, Arc<Shared>>,
     input: settings::Input,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let gui = settings::save(&input)?;
+    // The worker loads the config again too; done here as well, so the
+    // provider list returned already knows about a new or removed key.
+    if let Ok(cfg) = tmpmail::config::Config::load() {
+        provider::configure(&cfg);
+    }
     *shared.gui.lock().expect("gui lock") = gui.clone();
     // The worker reads the file again even when the form changed nothing in
     // it: it may have been edited by hand since (a new unknown key gets its
@@ -493,8 +511,12 @@ pub fn save_settings(
     if shared.start_error.get().is_none() {
         send(&shared, Req::Reload)?;
     }
-    tray::set(&app, &shared, gui.tray)
-        .map_err(|e| format!("The settings were saved, but the tray icon failed: {e}"))
+    // Saved either way: the window gets the providers as they are now
+    // (a key added or removed) with the tray's failure, if any.
+    let tray_error = tray::set(&app, &shared, gui.tray)
+        .err()
+        .map(|e| format!("The settings were saved, but the tray icon failed: {e}"));
+    Ok(json!({ "providers": provider_list(), "tray_error": tray_error }))
 }
 
 /// Shows the config file in the file manager.

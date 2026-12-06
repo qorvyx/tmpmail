@@ -104,6 +104,7 @@ impl App {
     pub fn new(global: Global) -> Result<Self> {
         let config = Config::load()?;
         crate::http::set_timeout(config.http_timeout);
+        provider::configure(&config);
         let store = Store::new(Store::default_dir());
         let state = store.load()?;
         let color = wants_color(
@@ -525,7 +526,14 @@ impl App {
         // matters to providers with accounts: try those first, not only those.
         candidates.sort_by_key(|p| opts.password.is_some() && !p.caps().login);
 
+        // Providers set up without what they need (a key) are passed over
+        // when their turn comes, and named if nothing else works.
+        let mut skipped = Vec::new();
         for p in candidates {
+            if let Some(why) = p.setup_missing() {
+                skipped.push(format!("{} skipped: {why}", p.id()));
+                continue;
+            }
             match p.create(opts) {
                 Ok(inbox) => {
                     let inbox = checked_address(p.as_ref(), inbox)?;
@@ -561,7 +569,8 @@ impl App {
             ) {
                 return Err(unknown_domain_error(domain, &down, &unavailable));
             }
-            let errors: Vec<String> = failures.iter().map(|(_, e)| e.to_string()).collect();
+            let mut errors: Vec<String> = failures.iter().map(|(_, e)| e.to_string()).collect();
+            errors.extend(skipped);
             return Err(Error::Unreachable {
                 provider: "all providers".into(),
                 detail: errors.join("; "),
@@ -569,11 +578,21 @@ impl App {
         }
         // Every provider was up but none offers that domain: a usage error.
         if !unavailable.is_empty() {
+            unavailable.extend(skipped);
             return Err(Error::Usage(unavailable.join("; ")));
         }
-        Err(Error::Usage(
-            "no configured provider supports these options (see `tmpmail providers`)".into(),
-        ))
+        if !skipped.is_empty() && opts.user.is_none() && opts.domain.is_none() {
+            return Err(Error::Usage(format!(
+                "no configured provider can be used: {}",
+                skipped.join("; ")
+            )));
+        }
+        let mut msg =
+            "no configured provider supports these options (see `tmpmail providers`)".to_string();
+        if !skipped.is_empty() {
+            msg = format!("{msg}; {}", skipped.join("; "));
+        }
+        Err(Error::Usage(msg))
     }
 
     /// Notes when a new inbox (its label set) got, by chance, a name that
@@ -636,15 +655,24 @@ impl App {
         let opts = CreateOpts::default();
         let created = {
             let p = self.provider(&old.provider)?;
-            p.create(&opts).and_then(|i| checked_address(p, i))
+            match p.setup_missing() {
+                // Said why, then the fallback, as for a failure.
+                Some(why) => {
+                    let why = format!("{} {why}", p.id());
+                    self.warn(&format!("{why}, trying other providers"));
+                    None
+                }
+                None => Some(p.create(&opts).and_then(|i| checked_address(p, i))),
+            }
         };
         let mut inbox = match created {
-            Ok(i) => i,
-            Err(e) if e.is_provider_failure() => {
+            None => self.create_with_fallback(None, Some(&old.provider), &opts)?,
+            Some(Ok(i)) => i,
+            Some(Err(e)) if e.is_provider_failure() => {
                 self.warn(&format!("{e}, trying other providers"));
                 self.create_with_fallback(None, Some(&old.provider), &opts)?
             }
-            Err(e) => return Err(e),
+            Some(Err(e)) => return Err(e),
         };
         inbox.label = old.label.clone();
         let _ = self.note_label_clash(&inbox);
@@ -1026,6 +1054,27 @@ mod tests {
             ),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_provider_without_its_key_is_skipped_and_named() {
+        let mut app = App::for_test(std::env::temp_dir());
+        app.config.providers = Some(vec!["tempmail_lol".into()]);
+        let e = app
+            .create_with_fallback(None, None, &CreateOpts::default())
+            .unwrap_err();
+        assert_eq!(e.exit_code(), 64, "{e}");
+        let text = e.to_string();
+        assert!(
+            text.contains("tempmail_lol skipped: needs your own free API key"),
+            "{text}"
+        );
+        assert!(text.contains("TMPMAIL_TEMPMAIL_LOL_KEY"), "{text}");
+        let e = app
+            .create_with_fallback(Some("tempmail_lol"), None, &CreateOpts::default())
+            .unwrap_err();
+        assert!(matches!(e, Error::Usage(_)), "{e:?}");
+        assert!(e.to_string().contains("tempmail_lol_key"), "{e}");
     }
 
     #[test]

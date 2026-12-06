@@ -19,6 +19,8 @@ export interface ProviderInfo {
   id: string;
   name: string;
   caps: Caps;
+  /** What it still needs before it can make inboxes (an API key), or null. */
+  setup: string | null;
 }
 
 export interface ProbePlan {
@@ -51,6 +53,8 @@ export interface SettingsView {
   poll_interval: number;
   push: boolean;
   http_timeout: number;
+  /** Whether the config holds a tempmail.lol key (the key itself isn't sent). */
+  tempmail_lol_key_set: boolean;
   gui: GuiSettings;
   /** Environment variables that are set and win over the file. */
   overrides: string[];
@@ -65,6 +69,8 @@ export interface SettingsInput extends GuiSettings {
   poll_interval: number;
   push: boolean;
   http_timeout: number;
+  /** A new tempmail.lol key; "" removes the saved one; absent keeps it. */
+  tempmail_lol_key?: string;
 }
 
 export interface InboxView {
@@ -174,7 +180,7 @@ export const api = {
   openLink: (key: number, index: number) => invoke<void>("open_link", { key, index }),
   saveAttachment: (key: number, index: number) => invoke<string | null>("save_attachment", { key, index }),
   settings: () => invoke<SettingsView>("settings"),
-  saveSettings: (input: SettingsInput) => invoke<void>("save_settings", { input }),
+  saveSettings: (input: SettingsInput) => invoke<{ providers: ProviderInfo[]; tray_error: string | null }>("save_settings", { input }),
   revealConfig: () => invoke<void>("reveal_config"),
   /** While the worker waits out a provider's rate limit: that provider's id and the seconds until it tries again; else null. */
   rateLimit: () => invoke<[string, number] | null>("rate_limit"),

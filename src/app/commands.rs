@@ -27,6 +27,9 @@ struct ProviderRow {
     website: &'static str,
     in_fallback_order: Option<usize>,
     capabilities: Capabilities,
+    /// What it still needs before it can make inboxes (an API key).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    needs_setup: Option<String>,
     status: Option<Health>,
 }
 
@@ -1306,6 +1309,7 @@ impl App {
                 website: p.website(),
                 in_fallback_order: order.iter().position(|o| o == id).map(|n| n + 1),
                 capabilities: p.caps(),
+                needs_setup: p.setup_missing(),
                 status,
             });
         }
@@ -1347,11 +1351,16 @@ impl App {
             } else {
                 format!("{} | {}", flags.join(","), caps.lifetime)
             };
+            let setup = match &r.needs_setup {
+                Some(why) => format!("  {}", self.yellow(why)),
+                None => String::new(),
+            };
             println!(
-                "{order:>3} {:<13} {:<15} {}{}",
+                "{order:>3} {:<13} {:<15} {}{}{}",
                 r.id,
                 r.name,
                 self.dim(&about),
+                setup,
                 status
             );
         }

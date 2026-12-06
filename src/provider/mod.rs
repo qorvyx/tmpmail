@@ -44,6 +44,12 @@ const REGISTRY: &[(&str, &str, Constructor)] = &[
     }),
 ];
 
+/// Hands the providers what they need from the config (API keys). Every
+/// front end calls it when it loads the config, and again on a reload.
+pub fn configure(config: &crate::config::Config) {
+    tempmail_lol::set_key(config.tempmail_lol_key.as_ref());
+}
+
 pub fn all() -> impl Iterator<Item = &'static str> {
     REGISTRY.iter().map(|(id, _, _)| *id)
 }
@@ -324,6 +330,13 @@ pub trait Provider {
     fn owns_address(&self, _address: &str) -> bool {
         false
     }
+
+    /// Why the provider can't make inboxes as tmpmail is set up now (a key
+    /// it needs isn't set), short, for `providers` and the front ends; the
+    /// fallback skips it then. `None` when it can.
+    fn setup_missing(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A provider whose headers come out decoded: RFC 2047 encoded-words in
@@ -404,6 +417,9 @@ impl Provider for Decoded {
     }
     fn owns_address(&self, address: &str) -> bool {
         self.0.owns_address(address)
+    }
+    fn setup_missing(&self) -> Option<String> {
+        self.0.setup_missing()
     }
 }
 

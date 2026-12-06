@@ -100,12 +100,13 @@ a safe HTML preview in light or dark, and the TUI's actions and keys. Released o
   monochrome template icon.
 - **Settings** (gear in the sidebar footer, or `Ctrl+,` / `Cmd+,`): theme, provider order
   (turn providers on and off, move them up and down; the fallback order is spelled out),
-  poll interval (2–3600 s), live push, request timeout (1–600 s), notifications, tray and
-  start hidden. Rust checks every field again (known providers, no duplicates, at least
+  poll interval (2–3600 s), live push, request timeout (1–600 s), your tempmail.lol API key,
+  notifications, tray and start hidden. The key is never shown again once saved (the field
+  only replaces or removes it), and a config file holding one is saved readable by you only. Rust checks every field again (known providers, no duplicates, at least
   one on, the bounds). Saved settings apply at once: the worker gets a new poll interval,
   push setting and timeout without a restart, and the tray appears or goes. Environment
   variables that win over a field (`TMPMAIL_PROVIDER`, `TMPMAIL_POLL_INTERVAL`,
-  `TMPMAIL_PUSH`, `TMPMAIL_HTTP_TIMEOUT`) are named under it. "Show in folder" reveals the
+  `TMPMAIL_PUSH`, `TMPMAIL_HTTP_TIMEOUT`, `TMPMAIL_TEMPMAIL_LOL_KEY`) are named under it. "Show in folder" reveals the
   config file. Saving reads `config.toml` again (also when the form changed nothing in
   it, since it may have been edited by hand), and restarts polling (and the push streams)
   only when the poll interval, push or the timeout changed. `http_timeout` is new in
@@ -172,12 +173,14 @@ without a display, it says so in one line and exits with code 1.
 
 ## Where settings are kept
 
-- The provider order (`providers`), `poll_interval`, `push` and `http_timeout` are the CLI's
+- The provider order (`providers`), `poll_interval`, `push`, `http_timeout` and
+  `tempmail_lol_key` are the CLI's
   own keys, in the same `config.toml` (`~/.config/tmpmail/config.toml`, or
   `$TMPMAIL_CONFIG`), so the CLI and the app agree. The app edits the file with
   `toml_edit`: your comments, the other keys and their order stay; a field still at its
   default isn't added; the file is replaced in one step (temporary file, then rename) with
-  its permissions kept, and only if a field changed. A config the CLI couldn't read is
+  its permissions kept (made readable by you only once it holds a key), and only if a
+  field changed. A config the CLI couldn't read is
   never written.
 - Notifications, the tray and start hidden are the app's own, in `gui.json` next to
   `config.toml`. They aren't a `[gui]` table in `config.toml` because tmpmail 0.2.0 and

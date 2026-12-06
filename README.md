@@ -436,6 +436,12 @@ TMPMAIL_PROVIDER=dropmail,mailtm tmpmail new
 The order can also be set in the [config file](#configuration). Maildrop is never picked
 unless you ask for it (`-p maildrop`), because its inboxes are public.
 
+tempmail.lol needs your own API key: make a free account at
+[tempmail.lol/account](https://tempmail.lol/account), then put the key in
+`TMPMAIL_TEMPMAIL_LOL_KEY` or as `tempmail_lol_key` in the [config file](#configuration)
+(the desktop app has a field for it in Settings). Without a key, `new` skips it and
+`tmpmail providers` says it needs one.
+
 ### Read your mail
 
 ```sh
@@ -589,7 +595,7 @@ service, 1secmail, has shut down. This is a rewrite, and its old flags still wor
 
 - **Maildrop is public:** anyone who guesses the name can read the inbox, so it is only used
   when you ask for it.
-- **tempmail.lol** is the last resort: it has no attachments.
+- **tempmail.lol** needs [your own free API key](#choose-the-provider) and has no attachments.
 - Many sites block known disposable domains; [another domain](#choose-the-username-or-the-domain)
   or provider usually gets through.
 
@@ -660,13 +666,15 @@ poll_interval = 5                     # seconds between checks
 timeout = 180                         # default wait timeout
 push = true                           # instant new mail from mail.tm/DropMail
 http_timeout = 20                     # seconds per request to a service
+tempmail_lol_key = "tempmail.…"       # your own key, see Choose the provider
 ```
 
-An unknown key is ignored with a warning. A bad value is an error.
+An unknown key is ignored with a warning. A bad value is an error. A config file with a key
+in it should be readable by you only (`chmod 600`); tmpmail warns when it isn't.
 
 Environment: `TMPMAIL_PROVIDER` (comma list), `TMPMAIL_TIMEOUT`, `TMPMAIL_POLL_INTERVAL`,
 `TMPMAIL_PUSH`, `TMPMAIL_HTTP_TIMEOUT`, `TMPMAIL_INBOX`, `TMPMAIL_PASSWORD`,
-`TMPMAIL_STATE_DIR`, `TMPMAIL_DROPMAIL_TOKEN`, `PAGER`, `NO_COLOR`.
+`TMPMAIL_STATE_DIR`, `TMPMAIL_DROPMAIL_TOKEN`, `TMPMAIL_TEMPMAIL_LOL_KEY`, `PAGER`, `NO_COLOR`.
 
 </details>
 

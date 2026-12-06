@@ -1441,23 +1441,32 @@ const KEYS: &[(&str, &str)] = &[
 ];
 
 /// The provider picker: one row per provider, with its lifetime, and a
-/// warning on those whose inboxes anyone can read.
+/// warning on those whose inboxes anyone can read, or that need a key.
 fn draw_picker(f: &mut Frame, state: &mut ListState) {
-    let rows: Vec<(&str, &str, bool)> = crate::provider::all()
+    let rows: Vec<(&str, &str, Vec<&str>)> = crate::provider::all()
         .filter_map(|id| crate::provider::get(id).ok())
-        .map(|p| (p.name(), p.caps().lifetime, p.caps().private))
+        .map(|p| {
+            let mut tags = Vec::new();
+            if !p.caps().private {
+                tags.push("public");
+            }
+            if p.setup_missing().is_some() {
+                tags.push("needs an API key");
+            }
+            (p.name(), p.caps().lifetime, tags)
+        })
         .collect();
     let name_w = rows.iter().map(|r| r.0.len()).max().unwrap_or(0);
     let items: Vec<ListItem> = rows
         .iter()
-        .map(|(name, lifetime, private)| {
+        .map(|(name, lifetime, tags)| {
             let mut spans = vec![
                 Span::styled(format!(" {name:<name_w$}  "), Style::new().bold()),
                 Span::styled(*lifetime, Style::new().dim()),
             ];
-            if !private {
+            for tag in tags {
                 spans.push(Span::styled(
-                    "  public",
+                    format!("  {tag}"),
                     Style::new().fg(Color::Yellow).dim(),
                 ));
             }
@@ -1466,7 +1475,9 @@ fn draw_picker(f: &mut Frame, state: &mut ListState) {
         .collect();
     let widest = rows
         .iter()
-        .map(|(_, l, private)| name_w + 3 + l.chars().count() + if *private { 0 } else { 8 })
+        .map(|(_, l, tags)| {
+            name_w + 3 + l.chars().count() + tags.iter().map(|t| t.len() + 2).sum::<usize>()
+        })
         .max()
         .unwrap_or(0);
     let area = f.area();

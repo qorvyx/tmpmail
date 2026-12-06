@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tmpmail::config::{Config, DEFAULT_HTTP_TIMEOUT, DEFAULT_POLL_INTERVAL};
+use tmpmail::config::{ApiKey, Config, DEFAULT_HTTP_TIMEOUT, DEFAULT_POLL_INTERVAL};
 use tmpmail::provider;
 use toml_edit::{Array, DocumentMut, Item, Value};
 
@@ -29,6 +29,7 @@ const OVERRIDES: &[&str] = &[
     "TMPMAIL_POLL_INTERVAL",
     "TMPMAIL_PUSH",
     "TMPMAIL_HTTP_TIMEOUT",
+    tmpmail::config::TEMPMAIL_LOL_KEY_ENV,
 ];
 
 /// The desktop app's own settings.
@@ -81,7 +82,7 @@ pub fn load_gui() -> Gui {
 fn save_gui(gui: &Gui) -> Result<(), String> {
     let path = gui_path().ok_or("there is no config directory on this system")?;
     let text = serde_json::to_string_pretty(gui).map_err(|e| e.to_string())? + "\n";
-    write_replacing(&path, &text)
+    write_replacing(&path, &text, false)
 }
 
 #[derive(Debug, Serialize)]
@@ -101,6 +102,9 @@ pub struct View {
     poll_interval: u64,
     push: bool,
     http_timeout: u64,
+    /// Whether the file holds a tempmail.lol key. The key itself never goes
+    /// to the window.
+    tempmail_lol_key_set: bool,
     gui: Gui,
     /// Environment variables that are set and win over the file.
     overrides: Vec<&'static str>,
@@ -143,6 +147,7 @@ pub fn view(gui: Gui, tray_host: bool) -> Result<View, String> {
             .http_timeout
             .unwrap_or(DEFAULT_HTTP_TIMEOUT)
             .clamp(HTTP_TIMEOUT.0, HTTP_TIMEOUT.1),
+        tempmail_lol_key_set: cfg.tempmail_lol_key.is_some(),
         gui,
         overrides: OVERRIDES
             .iter()
@@ -163,8 +168,8 @@ fn row(id: &'static str, enabled: bool) -> Option<ProviderRow> {
     })
 }
 
-/// What the settings screen saves.
-#[derive(Debug, Clone, Deserialize)]
+/// What the settings screen saves. Its `Debug` leaves the key out.
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     /// The enabled providers, in fallback order.
@@ -172,9 +177,30 @@ pub struct Input {
     pub poll_interval: u64,
     pub push: bool,
     pub http_timeout: u64,
+    /// A new tempmail.lol key; `""` removes the one saved; absent keeps it.
+    #[serde(default)]
+    pub tempmail_lol_key: Option<String>,
     pub notifications: bool,
     pub tray: bool,
     pub start_minimized: bool,
+}
+
+impl std::fmt::Debug for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Input")
+            .field("providers", &self.providers)
+            .field("poll_interval", &self.poll_interval)
+            .field("push", &self.push)
+            .field("http_timeout", &self.http_timeout)
+            .field(
+                "tempmail_lol_key",
+                &self.tempmail_lol_key.as_ref().map(|_| "redacted"),
+            )
+            .field("notifications", &self.notifications)
+            .field("tray", &self.tray)
+            .field("start_minimized", &self.start_minimized)
+            .finish()
+    }
 }
 
 impl Input {
@@ -205,6 +231,9 @@ impl Input {
                 "The request timeout must be between {lo} and {hi} seconds."
             ));
         }
+        if let Some(key) = &self.tempmail_lol_key {
+            ApiKey::new(key).map_err(|e| format!("The tempmail.lol key isn't valid: {e}."))?;
+        }
         Ok(())
     }
 
@@ -227,9 +256,10 @@ pub fn save(input: &Input) -> Result<Gui, String> {
     let changed = edited != text && (exists || !edited.trim().is_empty());
     if changed {
         // The CLI must still read it.
-        Config::parse(&edited)
+        let cfg = Config::parse(&edited)
             .map_err(|e| format!("tmpmail would write a config it can't read: {e}"))?;
-        write_replacing(&path, &edited)?;
+        // A file with a key is the owner's alone, whatever it was before.
+        write_replacing(&path, &edited, cfg.tempmail_lol_key.is_some())?;
     }
     let gui = input.gui();
     save_gui(&gui)?;
@@ -285,6 +315,13 @@ fn edit_config(text: &str, input: &Input) -> Result<String, String> {
         Value::from(input.http_timeout as i64),
         input.http_timeout == DEFAULT_HTTP_TIMEOUT,
     );
+    match input.tempmail_lol_key.as_deref().map(str::trim) {
+        None => {}
+        Some("") => {
+            doc.remove("tempmail_lol_key");
+        }
+        Some(key) => put(&mut doc, "tempmail_lol_key", Value::from(key), false),
+    }
     Ok(doc.to_string())
 }
 
@@ -307,8 +344,10 @@ fn put(doc: &mut DocumentMut, key: &str, mut value: Value, is_default: bool) {
 }
 
 /// Writes through a temporary file in the same directory, then renames it,
-/// so a crash never leaves half a file. Keeps the old file's permissions.
-fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
+/// so a crash never leaves half a file. Keeps the old file's permissions,
+/// unless `private`: the file then is readable by its owner only (it holds
+/// an API key; the temporary file is already, until then).
+fn write_replacing(path: &Path, text: &str, private: bool) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("Couldn't save {}: {e}", path.display());
     let dir = path
         .parent()
@@ -322,6 +361,13 @@ fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
     std::io::Write::write_all(&mut tmp, text.as_bytes()).map_err(fail)?;
     tmp.as_file().sync_all().map_err(fail)?;
     match std::fs::metadata(path) {
+        #[cfg(unix)]
+        _ if private => {
+            use std::os::unix::fs::PermissionsExt;
+            tmp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(fail)?
+        }
         Ok(old) => tmp
             .as_file()
             .set_permissions(old.permissions())
@@ -354,6 +400,7 @@ mod tests {
             poll_interval: 5,
             push: true,
             http_timeout: 20,
+            tempmail_lol_key: None,
             notifications: true,
             tray: false,
             start_minimized: true,
@@ -415,6 +462,25 @@ mod tests {
     }
 
     #[test]
+    fn the_tempmail_lol_key_is_set_kept_and_removed() {
+        let mut i = input();
+        i.tempmail_lol_key = Some(" tempmail.1.abc ".into());
+        assert!(i.check().is_ok());
+        let out = edit_config("push = true\n", &i).unwrap();
+        let cfg = Config::parse(&out).unwrap();
+        assert_eq!(cfg.tempmail_lol_key.unwrap().expose(), "tempmail.1.abc");
+        // Absent: the saved key stays.
+        assert_eq!(edit_config(&out, &input()).unwrap(), out);
+        i.tempmail_lol_key = Some(String::new());
+        let gone = edit_config(&out, &i).unwrap();
+        assert!(!gone.contains("tempmail_lol_key"), "{gone}");
+        i.tempmail_lol_key = Some("a b".into());
+        let err = i.check().unwrap_err();
+        assert!(!err.contains("a b"), "{err}");
+        assert!(!format!("{i:?}").contains("a b"));
+    }
+
+    #[test]
     fn a_broken_config_is_not_overwritten() {
         assert!(edit_config("providers = [", &input()).is_err());
     }
@@ -423,13 +489,17 @@ mod tests {
     fn files_are_replaced_whole_with_their_permissions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join("config.toml");
-        write_replacing(&path, "push = false\n").unwrap();
+        write_replacing(&path, "push = false\n", false).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "push = false\n");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-            write_replacing(&path, "push = true\n").unwrap();
+            write_replacing(&path, "push = true\n", false).unwrap();
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            write_replacing(&path, "tempmail_lol_key = \"k\"\n", true).unwrap();
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }

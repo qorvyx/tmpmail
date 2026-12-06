@@ -105,6 +105,7 @@ impl Watcher {
     /// saving the settings doesn't repeat warnings already shown.
     pub fn set_config(&mut self, config: Config) {
         crate::http::set_timeout(config.http_timeout);
+        crate::provider::configure(&config);
         for w in config.new_warnings(&self.app.config) {
             self.app.note(&w);
         }

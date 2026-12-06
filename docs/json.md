@@ -126,6 +126,6 @@ its inline images by `cid:` as other providers' mail does; any other `attachment
 | `copy` | `{"copied": "address"}` |
 | `qr` | `{"address": "address"}` (no drawing) |
 | `domains` | `{"provider", "domains": [...]}` |
-| `providers` | `[{"id", "name", "website", "in_fallback_order", "capabilities": {...}, "status": {"ok", "ms"} \| {"ok": false, "error"} \| null}]` |
+| `providers` | `[{"id", "name", "website", "in_fallback_order", "capabilities": {...}, "needs_setup"?, "status": {"ok", "ms"} \| {"ok": false, "error"} \| null}]`; `needs_setup` (only when set) says what the provider needs before it can make inboxes, e.g. tempmail.lol's API key |
 
 `candidates` lists the heuristic matches; it is empty when `--regex` / `--otp-regex` picked the code.

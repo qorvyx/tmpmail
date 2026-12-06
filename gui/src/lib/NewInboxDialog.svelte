@@ -102,7 +102,7 @@
       <fieldset>
         <legend class="mb-2 text-xs font-semibold">Provider</legend>
         <div class="divide-y divide-rule overflow-hidden rounded-lg border border-rule">
-          {#each [{ id: "", name: "First that works", caps: null }, ...(app.init?.providers ?? [])] as p (p.id)}
+          {#each [{ id: "", name: "First that works", caps: null, setup: null }, ...(app.init?.providers ?? [])] as p (p.id)}
             <label
               class={[
                 "flex items-center gap-3 px-3 py-2 transition-colors",
@@ -123,12 +123,16 @@
                 <span class="block truncate text-2xs text-muted">
                   {p.caps ? p.caps.lifetime : "Tries each provider in your config's order"}
                 </span>
+                {#if p.setup}
+                  <span class="block text-2xs text-danger">Add your API key in Settings to use it.</span>
+                {/if}
               </span>
               {#if p.caps}
                 <span class="flex shrink-0 gap-1 text-[11px] text-muted">
                   {#if p.caps.custom_user}<span class="rounded border border-rule px-1.5" title="You can pick the username">name</span>{/if}
                   {#if p.caps.choose_domain}<span class="rounded border border-rule px-1.5" title="You can pick the domain">domains</span>{/if}
                   {#if !p.caps.private}<span class="rounded bg-danger-soft px-1.5 text-danger" title="Anyone who knows the address can read it">public</span>{/if}
+                  {#if p.setup}<span class="rounded bg-danger-soft px-1.5 text-danger" title={`${p.name} ${p.setup}`}>needs a key</span>{/if}
                 </span>
               {/if}
             </label>

@@ -19,6 +19,9 @@
   let pollInterval = $state(5);
   let push = $state(true);
   let httpTimeout = $state(20);
+  // A new tempmail.lol key typed here; the saved one is never shown.
+  let lolKey = $state("");
+  let removeLolKey = $state(false);
   let notifications = $state(true);
   let tray = $state(false);
   let startMinimized = $state(false);
@@ -46,6 +49,8 @@
           pollInterval = v.poll_interval;
           push = v.push;
           httpTimeout = v.http_timeout;
+          lolKey = "";
+          removeLolKey = false;
           notifications = v.gui.notifications;
           tray = v.gui.tray;
           startMinimized = v.gui.start_minimized;
@@ -70,15 +75,21 @@
     saving = true;
     saveError = null;
     try {
-      await api.saveSettings({
+      const saved = await api.saveSettings({
         providers: enabled.map((p) => p.id),
         poll_interval: pollInterval,
         push,
         http_timeout: httpTimeout,
+        ...(lolKey.trim() ? { tempmail_lol_key: lolKey } : removeLolKey ? { tempmail_lol_key: "" } : {}),
         notifications,
         tray,
         start_minimized: tray && startMinimized,
       });
+      if (app.init) app.init.providers = saved.providers;
+      if (saved.tray_error) {
+        saveError = saved.tray_error;
+        return;
+      }
       app.settingsOpen = false;
       app.toast("success", "Settings saved");
     } catch (err) {
@@ -192,6 +203,32 @@
               {/each}
             </ol>
             {@render envNote("TMPMAIL_PROVIDER")}
+          </section>
+
+          <section aria-labelledby="set-keys">
+            <h3 id="set-keys" class="text-xs font-semibold">tempmail.lol API key</h3>
+            <p class="mt-0.5 mb-2 text-2xs text-muted">
+              tempmail.lol makes inboxes only with your own key. Get one free at
+              <span class="selectable font-mono">tempmail.lol/account</span>. It's saved in the config file, readable only by you.
+            </p>
+            <div class="flex items-center gap-2">
+              <input
+                class="field min-w-0 flex-1 font-mono"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="tempmail.lol API key"
+                placeholder={view.tempmail_lol_key_set && !removeLolKey ? "Saved. Type a new key to replace it" : "Paste your key"}
+                bind:value={lolKey}
+                oninput={() => (removeLolKey = false)}
+              />
+              {#if view.tempmail_lol_key_set}
+                <button type="button" class="btn" disabled={removeLolKey} onclick={() => ((removeLolKey = true), (lolKey = ""))}>
+                  {removeLolKey ? "Removed on save" : "Remove key"}
+                </button>
+              {/if}
+            </div>
+            {@render envNote("TMPMAIL_TEMPMAIL_LOL_KEY")}
           </section>
 
           <section aria-labelledby="set-check">

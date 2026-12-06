@@ -584,6 +584,24 @@ fn socket_level(e: &reqwest::Error) -> bool {
     false
 }
 
+/// The addresses to probe, at most [`MAX_PROBES`], alternating IPv4 and
+/// IPv6 so a host listing many of one family (often IPv6 first) still gets
+/// the other probed: the IPv4 error is the telling one on a machine
+/// without IPv6.
+fn probe_order(addrs: Vec<std::net::SocketAddr>) -> Vec<std::net::SocketAddr> {
+    let (mut v4, mut v6): (Vec<_>, Vec<_>) = addrs.into_iter().partition(|a| a.is_ipv4());
+    v4.reverse();
+    v6.reverse();
+    let mut out = Vec::new();
+    while out.len() < MAX_PROBES && !(v4.is_empty() && v6.is_empty()) {
+        out.extend(v4.pop());
+        if out.len() < MAX_PROBES {
+            out.extend(v6.pop());
+        }
+    }
+    out
+}
+
 /// The most useful reason a connection to `url`'s host failed. reqwest
 /// tries each of its addresses but reports only the last attempt's error,
 /// often IPv6's "Network is unreachable" on a machine without IPv6 while
@@ -622,7 +640,7 @@ fn best_connect_error(url: &reqwest::Url) -> Option<String> {
     // A failed lookup is cached too (as no better error).
     let addrs: Vec<std::net::SocketAddr> = (host, port)
         .to_socket_addrs()
-        .map(|a| a.take(MAX_PROBES).collect())
+        .map(|a| probe_order(a.collect()))
         .unwrap_or_default();
     let best = if addrs.len() < 2 {
         None
@@ -711,6 +729,17 @@ fn snippet(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probes_take_both_address_families() {
+        let v6 = |n: u16| std::net::SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, n], 443));
+        let v4 = |n: u8| std::net::SocketAddr::from(([10, 0, 0, n], 443));
+        let got = probe_order(vec![v6(1), v6(2), v6(3), v6(4), v4(1), v4(2)]);
+        assert_eq!(got.len(), MAX_PROBES);
+        assert_eq!(got.iter().filter(|a| a.is_ipv4()).count(), 2, "{got:?}");
+        assert_eq!(probe_order(vec![v4(1)]), [v4(1)]);
+        assert!(probe_order(Vec::new()).is_empty());
+    }
 
     #[test]
     fn the_most_useful_connect_error_is_reported() {

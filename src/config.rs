@@ -94,16 +94,22 @@ impl ApiKey {
     }
 }
 
-/// `msg` (a TOML error, which quotes the line it is about) with the value
-/// of any `tempmail_lol_key` line it quotes left out.
+/// `msg` (a TOML error, which quotes the line it is about) with every line
+/// that mentions `tempmail` or `tmpmail` (any case) hidden whole: such a
+/// line may hold a tempmail.lol key (they start with `tempmail.`), under
+/// its name or a misspelt one. A quoted config line keeps its `N |` gutter.
 pub fn hide_key_lines(msg: &str) -> String {
     msg.lines()
-        .map(|line| match line.find("tempmail_lol_key") {
-            Some(at) => match line[at..].find('=') {
-                Some(eq) => format!("{}= (hidden)", &line[..at + eq]),
-                None => line.to_string(),
-            },
-            None => line.to_string(),
+        .map(|line| {
+            let lower = line.to_ascii_lowercase();
+            if !lower.contains("tempmail") && !lower.contains("tmpmail") {
+                return line.to_string();
+            }
+            let gutter = line
+                .find(" | ")
+                .filter(|&g| line[..g].trim().chars().all(|c| c.is_ascii_digit()))
+                .map_or("", |g| &line[..g + 3]);
+            format!("{gutter}(line hidden: it may hold your tempmail.lol key)")
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -441,7 +447,36 @@ mod tests {
         );
         let shown = hide_key_lines(&err);
         assert!(!shown.contains("secret"), "{shown}");
-        assert!(shown.contains("tempmail_lol_key = (hidden)"), "{shown}");
+        assert!(shown.contains("(line hidden"), "{shown}");
+    }
+
+    #[test]
+    fn a_key_line_in_any_shape_is_hidden() {
+        for line in [
+            "2 | tempmail_lol_key: \"tempmail.2026.secret\"",
+            "2 | tempmail_lol_key \"tempmail.2026.secret\"",
+            "2 | TEMPMAIL_LOL_KEY = secret",
+            "2 | tempmail_lol_api_key = secret",
+            "2 | api_key = \"tempmail.2026.secret\"",
+            "2 | api_key = \"tempmail.2026.ab:secret\"",
+            "2 | tempmail_lol_key = secret  # https://tempmail.lol/account",
+            "2 | tmpmail_lol_key = secret",
+            "2 | tempmail_lol_key \"tempmail.2026.AbCd12==secret\"",
+            "2 | tempmail_lol = secret",
+        ] {
+            let shown = hide_key_lines(&format!("TOML parse error\n{line}\n  |  ^"));
+            assert!(!shown.contains("secret"), "{shown}");
+            assert!(shown.contains("2 | (line hidden"), "{shown}");
+        }
+        assert_eq!(hide_key_lines("push = true"), "push = true");
+        // Safe lines that name tempmail.lol are hidden too: no guessing.
+        let providers = "2 | providers = [\"tempmail_lol\" \"mailtm\"]";
+        assert_eq!(
+            hide_key_lines(providers),
+            "2 | (line hidden: it may hold your tempmail.lol key)"
+        );
+        let bare = "invalid type: string \"tempmail.2026.secret\"";
+        assert!(!hide_key_lines(bare).contains("secret"));
     }
 
     #[cfg(unix)]

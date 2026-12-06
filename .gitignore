@@ -17,3 +17,6 @@ mds/
 
 # Launch post drafts
 launch-posts/
+
+# Local secrets (e.g. TMPMAIL_TEMPMAIL_LOL_KEY)
+.env

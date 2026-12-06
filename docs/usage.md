@@ -129,7 +129,8 @@ text ends with a note that it may be cut and that `read --raw` has all of it.
 Blocks until a **new** message that matches arrives, prints it and exits 0. If nothing
 arrives in time it exits with code 2. Built for scripts and CI.
 
-When the provider rate-limits tmpmail (HTTP 429, or DropMail's rate-limit error), for
+When the provider rate-limits tmpmail (HTTP 429, or DropMail's `RATE_LIMIT_EXCEEDED`, which
+tmpmail first waits out a few times like a 429), for
 instance because the desktop app or the TUI checks the same inbox, `wait` (and `otp --wait`
 and `watch`) says so once and keeps waiting: it asks again after the provider's
 `Retry-After` (in seconds, at most 2 minutes), or else after one or two intervals, until
@@ -550,7 +551,7 @@ These still work when used as the **first** argument, so old scripts keep runnin
 | `TMPMAIL_PASSWORD` | Password for `new --password` / `login`. Keeps it out of your shell history. |
 | `TMPMAIL_STATE_DIR` | Where inboxes are stored. Default `~/.local/state/tmpmail`. |
 | `TMPMAIL_CONFIG` | Config file path. Default `~/.config/tmpmail/config.toml`. Unknown keys in it are ignored with a warning on stderr (not with `-q` or `--json`); a known key with a bad value is an error. tmpmail 0.2.0 and earlier refuse unknown config keys; 0.3.0 and later warn. |
-| `TMPMAIL_DROPMAIL_TOKEN` | Your own DropMail API token, if DropMail asks for a captcha. |
+| `TMPMAIL_DROPMAIL_TOKEN` | Your own DropMail API token, if DropMail asks for a captcha. DropMail's token (this one or the one tmpmail gets itself) is sent in the `Authorization` header, never in a URL. |
 | `TMPMAIL_TEMPMAIL_LOL_KEY` | Your own tempmail.lol API key (a free account at [tempmail.lol/account](https://tempmail.lol/account)); tempmail.lol makes inboxes only with one. Wins over `tempmail_lol_key` in the config file. It is sent only to tempmail.lol's API (or to a server on this machine that `TMPMAIL_TEMPMAIL_LOL_URL` names, for testing), in the `Authorization` header when an inbox is created, and never printed (not in `--json`, errors or `providers`). Keep a config file holding it readable by you only (`chmod 600`): tmpmail warns when others can read it. |
 | `TMPMAIL_PUSH` | `0` turns off push in `wait`/`watch` (see [`wait`](#wait-wait-for-a-message)). Default `1`. |
 | `PAGER` | Pager for long messages in `read`, unless `pager` is set in the config. Default `less` (on Windows, printing directly when `less` isn't installed). |

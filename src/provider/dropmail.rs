@@ -103,9 +103,12 @@ impl DropMail {
         }
     }
 
+    /// The token goes in the `Authorization` header, on `/api/graphql/-`,
+    /// so it stays out of URLs (and any log of them), as DropMail advises.
     fn gql(&self, token: &str, query: &str, variables: &Value) -> Result<Value> {
-        let url = format!("{}/api/graphql/{token}", self.base);
-        self.http.graphql(&url, query, variables)
+        let url = format!("{}/api/graphql/-", self.base);
+        self.http
+            .graphql_within(&url, query, variables, None, Some(token))
     }
 
     /// For calls outside an inbox: the cached token, replaced once if the API
@@ -328,7 +331,8 @@ impl Provider for DropMail {
 
     fn push(&self, inbox: &Inbox) -> Option<Box<dyn PushStream>> {
         Some(Box::new(MailReceived {
-            url: format!("{}/api/graphql/{}", self.base, inbox.cred_str("token")?),
+            url: format!("{}/api/graphql/-", self.base),
+            token: inbox.cred_str("token")?.to_string(),
             session: inbox.cred_str("session_id")?.to_string(),
             http: self.http.clone(),
         }))
@@ -384,9 +388,11 @@ impl DropMail {
 
 /// The `sessionMailReceived` subscription, over HTTP long-polling: each
 /// request returns one new mail, or nothing once the server's wait runs out.
-/// (The API also takes it over WebSocket; this needs no extra client.)
+/// (The API also takes it over WebSocket; this needs no extra client.) It
+/// is a plain HTTP request, so the token goes in the header here too.
 struct MailReceived {
     url: String,
+    token: String,
     session: String,
     http: Http,
 }
@@ -403,6 +409,7 @@ impl PushStream for MailReceived {
                 "subscription($id: ID!) { sessionMailReceived(id: $id) { id } }",
                 &json!({ "id": self.session }),
                 Some(LONG_POLL),
+                Some(&self.token),
             ) {
                 Ok(data) => data,
                 // Our own timeout, not a failure: ask again.
@@ -435,7 +442,8 @@ mod tests {
         s.mock("POST", "/api/token/generate")
             .with_body(r#"{"token":"af_tok"}"#)
             .create();
-        s.mock("POST", "/api/graphql/af_tok")
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
             .match_body(Matcher::Regex(
                 "introduceSession\\(input: \\{withAddress: true".into(),
             ))
@@ -455,15 +463,18 @@ mod tests {
         assert_eq!(inbox.cred_str("restore_key"), Some("rk"));
 
         // Session gone: list must restore the address into a new session.
-        s.mock("POST", "/api/graphql/af_tok")
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
             .match_body(Matcher::Regex("session\\(id".into()))
             .with_body(r#"{"errors":[{"message":"session_not_found"}],"data":{"session":null}}"#)
             .create();
-        s.mock("POST", "/api/graphql/af_tok")
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
             .match_body(Matcher::Regex("withAddress: false".into()))
             .with_body(r#"{"data":{"introduceSession":{"id":"S2","expiresAt":"2030-01-01T00:00:00+00:00"}}}"#)
             .create();
-        s.mock("POST", "/api/graphql/af_tok")
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
             .match_body(Matcher::Regex("restoreAddress".into()))
             .with_body(r#"{"data":{"restoreAddress":{"address":"abc@10mail.org"}}}"#)
             .create();
@@ -474,7 +485,8 @@ mod tests {
     #[test]
     fn subscription_reports_new_mail() {
         let mut s = Server::new();
-        s.mock("POST", "/api/graphql/af_tok")
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
             .match_body(Matcher::Regex("sessionMailReceived".into()))
             .match_body(Matcher::PartialJson(json!({"variables": {"id": "S1"}})))
             .with_body(r#"{"data":{"sessionMailReceived":{"id":"M1"}}}"#)
@@ -507,7 +519,8 @@ mod tests {
         s.mock("POST", "/api/token/generate")
             .with_body(r#"{"token":"af_tok"}"#)
             .create();
-        s.mock("POST", "/api/graphql/af_tok")
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
             .with_body(r#"{"errors":[{"message":"RATE_LIMIT_EXCEEDED"}]}"#)
             .create();
         let p = DropMail {
@@ -520,5 +533,41 @@ mod tests {
             p.domains().unwrap_err(),
             Error::RateLimited { .. }
         ));
+    }
+
+    #[test]
+    fn a_rate_limit_error_is_waited_out_and_the_token_stays_out_of_urls() {
+        let mut s = Server::new();
+        s.mock("POST", "/api/token/generate")
+            .with_body(r#"{"token":"af_tok"}"#)
+            .create();
+        let limited = s
+            .mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
+            .with_body(
+                r#"{"errors":[{"message":"Request quota exceeded",
+                "extensions":{"code":"RATE_LIMIT_EXCEEDED","captcha":{}}}]}"#,
+            )
+            .expect(1)
+            .create();
+        s.mock("POST", "/api/graphql/-")
+            .match_header("authorization", "Bearer af_tok")
+            .with_body(
+                r#"{"data":{"domains":[{"id":"d1","name":"10mail.org","availableVia":["API"]}]}}"#,
+            )
+            .create();
+        let in_url = s
+            .mock("POST", Matcher::Regex("af_tok".into()))
+            .expect(0)
+            .create();
+        let p = DropMail {
+            base: s.url(),
+            http: Http::new("dropmail"),
+            cache: None,
+            last_mails: RefCell::default(),
+        };
+        assert_eq!(p.domains().unwrap(), ["10mail.org"]);
+        limited.assert();
+        in_url.assert();
     }
 }

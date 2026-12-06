@@ -372,44 +372,74 @@ impl Http {
     /// POSTs a GraphQL query and returns its `data`, turning a non-empty
     /// `errors` array into a typed error.
     pub fn graphql(&self, url: &str, query: &str, variables: &Value) -> Result<Value> {
-        self.graphql_within(url, query, variables, None)
+        self.graphql_within(url, query, variables, None, None)
     }
 
-    /// [`Http::graphql`] with its own timeout, for calls the server holds open.
+    /// [`Http::graphql`] with its own timeout, for calls the server holds
+    /// open, and a bearer token for the `Authorization` header. A
+    /// `RATE_LIMIT_EXCEEDED` error (DropMail's 429, inside a 200 answer) is
+    /// waited out and retried like a 429 in [`Http::send`]; past the
+    /// retries it is [`Error::RateLimited`].
     pub fn graphql_within(
         &self,
         url: &str,
         query: &str,
         variables: &Value,
         timeout: Option<Duration>,
+        bearer: Option<&str>,
     ) -> Result<Value> {
         let body = json!({ "query": query, "variables": variables });
         let client = self.client();
-        let mut v: Value = self.json(|| {
-            let req = client.post(url).json(&body);
-            match timeout {
-                Some(t) => req.timeout(t),
-                None => req,
+        let mut attempt = 0;
+        loop {
+            let mut v: Value = self.json(|| {
+                let mut req = client.post(url).json(&body);
+                if let Some(t) = timeout {
+                    req = req.timeout(t);
+                }
+                if let Some(token) = bearer {
+                    req = req.bearer_auth(token);
+                }
+                req
+            })?;
+            let Some(errors) = v
+                .get("errors")
+                .and_then(Value::as_array)
+                .filter(|e| !e.is_empty())
+            else {
+                return Ok(v.get_mut("data").map(Value::take).unwrap_or_default());
+            };
+            let limited = errors.iter().any(|e| {
+                e.pointer("/extensions/code").and_then(Value::as_str) == Some("RATE_LIMIT_EXCEEDED")
+                    || e.get("message")
+                        .and_then(Value::as_str)
+                        .is_some_and(|m| m.contains("RATE_LIMIT"))
+            });
+            // Not inside a push stream's long poll (`timeout`): it
+            // returns, and its reconnect backs off, while polling waits.
+            if limited && timeout.is_none() && attempt < MAX_RETRIES {
+                attempt += 1;
+                // Tests don't wait the seconds.
+                let wait = if cfg!(test) {
+                    Duration::from_millis(10)
+                } else {
+                    Duration::from_secs(1 << attempt)
+                };
+                sleep_out(self.provider, wait);
+                continue;
             }
-        })?;
-        if let Some(errors) = v
-            .get("errors")
-            .and_then(Value::as_array)
-            .filter(|e| !e.is_empty())
-        {
+            if limited {
+                return Err(Error::RateLimited {
+                    provider: self.provider.to_string(),
+                });
+            }
             let msg = errors
                 .iter()
                 .map(|e| e.get("message").and_then(Value::as_str).unwrap_or_default())
                 .collect::<Vec<_>>()
                 .join("; ");
-            if msg.contains("RATE_LIMIT") {
-                return Err(Error::RateLimited {
-                    provider: self.provider.to_string(),
-                });
-            }
             return Err(self.bad(format!("GraphQL error: {msg}")));
         }
-        Ok(v.get_mut("data").map(Value::take).unwrap_or_default())
     }
 
     fn parse<T: DeserializeOwned>(&self, body: &str) -> Result<T> {

@@ -280,7 +280,10 @@ fn read_config(path: &Path) -> Result<(String, bool), String> {
     }
 }
 
+/// Why the config can't be read or edited (the TOML error, which quotes
+/// the line, never with the API key's value).
 fn invalid(path: Option<&Path>, e: &dyn std::fmt::Display) -> String {
+    let e = tmpmail::config::hide_key_lines(&e.to_string());
     let name = path.map_or("the config".into(), |p| p.display().to_string());
     format!("{name} isn't valid: {e}. Fix it by hand, then open the settings again.")
 }
@@ -368,6 +371,8 @@ fn make_private(path: &Path) -> Result<(), String> {
 /// unless `private`: the file then is readable by its owner only (it holds
 /// an API key; the temporary file is already, until then).
 fn write_replacing(path: &Path, text: &str, private: bool) -> Result<(), String> {
+    #[cfg(not(unix))]
+    let _ = private;
     let fail = |e: std::io::Error| format!("Couldn't save {}: {e}", path.display());
     let dir = path
         .parent()

@@ -718,7 +718,19 @@ impl App {
                     };
                     seen.insert(key);
                     let text = message_body(&msg);
+                    // The mail came, but its provider dropped the body
+                    // (Guerrilla): say so, as it may be the one waited
+                    // for, and keep waiting (it may not be).
+                    let address = self.state.inboxes[n].address.clone();
+                    let no_body = self.missing_body_note(&address, &msg);
                     if body.as_ref().is_some_and(|re| !re.is_match(&text)) {
+                        if let Some(note) = &no_body {
+                            self.warn(&format!(
+                                "message {} ({:?}) has nothing to search: {note}",
+                                msg.id,
+                                clean_line(&msg.subject)
+                            ));
+                        }
                         continue;
                     }
                     if let Some(found) = accept(&msg, &text) {
@@ -727,11 +739,7 @@ impl App {
                         }
                         return Ok((n, msg, text, found));
                     }
-                    // The mail came, but its provider dropped the body
-                    // (Guerrilla): say so, as it may be the one waited
-                    // for, and keep waiting (it may not be).
-                    let address = self.state.inboxes[n].address.clone();
-                    if let Some(note) = self.missing_body_note(&address, &msg) {
+                    if let Some(note) = &no_body {
                         self.warn(&format!(
                             "message {} ({:?}) has nothing to search: {note}",
                             msg.id,

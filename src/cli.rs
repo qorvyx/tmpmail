@@ -405,7 +405,7 @@ pub struct LoginArgs {
     #[arg(long, env = "TMPMAIL_PASSWORD", hide_env_values = true)]
     pub password: Option<String>,
 
-    /// mailtm (default), mailgw, duckmail or maildrop
+    /// mailtm (default), mailgw, duckmail (picked for @duckmail.sbs; its other domains need -p) or maildrop
     #[arg(long, short, value_parser = login_provider_ids())]
     pub provider: Option<String>,
 

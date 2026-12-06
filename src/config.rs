@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use anyhow::Context;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -95,6 +94,21 @@ impl ApiKey {
     }
 }
 
+/// `msg` (a TOML error, which quotes the line it is about) with the value
+/// of any `tempmail_lol_key` line it quotes left out.
+pub fn hide_key_lines(msg: &str) -> String {
+    msg.lines()
+        .map(|line| match line.find("tempmail_lol_key") {
+            Some(at) => match line[at..].find('=') {
+                Some(eq) => format!("{}= (hidden)", &line[..at + eq]),
+                None => line.to_string(),
+            },
+            None => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// A key in the config file, trimmed: an empty string is no key. It is
 /// checked in [`Config::load`], not here: a TOML error quotes its line.
 fn optional_key<'de, D: serde::Deserializer<'de>>(
@@ -123,8 +137,11 @@ impl Config {
         let mut cfg = match Self::path() {
             Some(path) => match std::fs::read_to_string(&path) {
                 Ok(s) => {
-                    let mut cfg = Self::parse(&s)
-                        .with_context(|| format!("invalid config {}", path.display()))?;
+                    // The error quotes the line: never the key's.
+                    let mut cfg = Self::parse(&s).map_err(|e| {
+                        anyhow::anyhow!("{}", hide_key_lines(&e.to_string()))
+                            .context(format!("invalid config {}", path.display()))
+                    })?;
                     cfg.exposed_key = cfg.tempmail_lol_key.is_some() && readable_by_others(&path);
                     cfg.source = Some(path);
                     cfg
@@ -400,6 +417,20 @@ mod tests {
                 .is_none()
         );
         assert_eq!(ApiKey::new(" k ").unwrap().unwrap().expose(), "k");
+    }
+
+    #[test]
+    fn a_toml_error_on_the_key_line_hides_the_key() {
+        let err = Config::parse("push = true\ntempmail_lol_key = tempmail.2026.secret\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("secret"),
+            "the case this guards against: {err}"
+        );
+        let shown = hide_key_lines(&err);
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("tempmail_lol_key = (hidden)"), "{shown}");
     }
 
     #[cfg(unix)]

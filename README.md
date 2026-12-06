@@ -100,7 +100,7 @@ Pick your system: [Debian and Debian-based](#debian-and-debian-based) ·
 [Fedora and RPM-based](#fedora-and-rpm-based) ·
 [Arch and other Linux](#arch-and-other-linux) · [macOS](#macos) · [Windows](#windows).
 The desktop app's files are on its own
-**[release page (version 0.1.6)](https://github.com/qorvyx/tmpmail/releases/tag/gui-v0.1.6)**.
+**[release page (version 0.1.7)](https://github.com/qorvyx/tmpmail/releases/tag/gui-v0.1.7)**.
 
 ### Debian and Debian-based
 
@@ -111,15 +111,15 @@ elementary OS, Zorin OS and others. The desktop app needs Debian 12 or Ubuntu 22
 #### ⌨️ Command-line tool
 
 ```sh
-curl -fLO https://github.com/qorvyx/tmpmail/releases/download/v0.3.7/tmpmail-cli_0.3.7_amd64.deb
-sudo apt install ./tmpmail-cli_0.3.7_amd64.deb
+curl -fLO https://github.com/qorvyx/tmpmail/releases/download/v0.3.8/tmpmail-cli_0.3.8_amd64.deb
+sudo apt install ./tmpmail-cli_0.3.8_amd64.deb
 ```
 
 #### 🖥️ Desktop app
 
 ```sh
-curl -fLO https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.6/tmpmail-desktop-0.1.6-amd64.deb
-sudo apt install ./tmpmail-desktop-0.1.6-amd64.deb
+curl -fLO https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.7/tmpmail-desktop-0.1.7-amd64.deb
+sudo apt install ./tmpmail-desktop-0.1.7-amd64.deb
 ```
 
 ### Fedora and RPM-based
@@ -131,15 +131,15 @@ those, with [EPEL](https://docs.fedoraproject.org/en-US/epel/) turned on.
 #### ⌨️ Command-line tool
 
 ```sh
-curl -fLO https://github.com/qorvyx/tmpmail/releases/download/v0.3.7/tmpmail-cli-0.3.7-1.x86_64.rpm
-sudo dnf install ./tmpmail-cli-0.3.7-1.x86_64.rpm
+curl -fLO https://github.com/qorvyx/tmpmail/releases/download/v0.3.8/tmpmail-cli-0.3.8-1.x86_64.rpm
+sudo dnf install ./tmpmail-cli-0.3.8-1.x86_64.rpm
 ```
 
 #### 🖥️ Desktop app
 
 ```sh
-curl -fLO https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.6/tmpmail-desktop-0.1.6-x86_64.rpm
-sudo dnf install ./tmpmail-desktop-0.1.6-x86_64.rpm
+curl -fLO https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.7/tmpmail-desktop-0.1.7-x86_64.rpm
+sudo dnf install ./tmpmail-desktop-0.1.7-x86_64.rpm
 ```
 
 <details>
@@ -178,9 +178,9 @@ brew install qorvyx/tap/tmpmail
 or by downloading it (on ARM, use `aarch64` in place of `x86_64`):
 
 ```sh
-curl -fLO https://github.com/qorvyx/tmpmail/releases/download/v0.3.7/tmpmail-0.3.7-x86_64-unknown-linux-musl.tar.gz
-tar xzf tmpmail-0.3.7-x86_64-unknown-linux-musl.tar.gz
-install -D -t ~/.local/bin tmpmail-0.3.7-x86_64-unknown-linux-musl/tmpmail
+curl -fLO https://github.com/qorvyx/tmpmail/releases/download/v0.3.8/tmpmail-0.3.8-x86_64-unknown-linux-musl.tar.gz
+tar xzf tmpmail-0.3.8-x86_64-unknown-linux-musl.tar.gz
+install -D -t ~/.local/bin tmpmail-0.3.8-x86_64-unknown-linux-musl/tmpmail
 ```
 
 If a new terminal then says `tmpmail: command not found`, add `~/.local/bin` to your `PATH`
@@ -195,9 +195,9 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
 The AppImage, which runs on its own:
 
 ```sh
-curl -fLO https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.6/tmpmail-desktop-0.1.6-x86_64.AppImage
-chmod +x tmpmail-desktop-0.1.6-x86_64.AppImage
-./tmpmail-desktop-0.1.6-x86_64.AppImage
+curl -fLO https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.7/tmpmail-desktop-0.1.7-x86_64.AppImage
+chmod +x tmpmail-desktop-0.1.7-x86_64.AppImage
+./tmpmail-desktop-0.1.7-x86_64.AppImage
 ```
 
 <details>
@@ -242,8 +242,8 @@ macOS asks again after each update.
 - **Use the full names** (`qorvyx/tap/...`): Homebrew's own `tmpmail` is a different program.
 - **Without Homebrew:** the command-line tool's `.tar.gz` is on the
   [releases page](https://github.com/qorvyx/tmpmail/releases/latest); the desktop app's
-  `tmpmail-desktop-0.1.6-universal.dmg` (macOS 10.15 or later) is on
-  [its release page](https://github.com/qorvyx/tmpmail/releases/tag/gui-v0.1.6): open it
+  `tmpmail-desktop-0.1.7-universal.dmg` (macOS 10.15 or later) is on
+  [its release page](https://github.com/qorvyx/tmpmail/releases/tag/gui-v0.1.7): open it
   and drag tmpmail to Applications.
 - **From a terminal**, `xattr -dr com.apple.quarantine /Applications/tmpmail.app` does the
   same as **Open Anyway** (on macOS 15 and later, Control-click → Open no longer does).
@@ -255,7 +255,7 @@ macOS asks again after each update.
 #### ⌨️ Command-line tool
 
 1. Download
-   [`tmpmail-0.3.7-x86_64-pc-windows-msvc.zip`](https://github.com/qorvyx/tmpmail/releases/download/v0.3.7/tmpmail-0.3.7-x86_64-pc-windows-msvc.zip)
+   [`tmpmail-0.3.8-x86_64-pc-windows-msvc.zip`](https://github.com/qorvyx/tmpmail/releases/download/v0.3.8/tmpmail-0.3.8-x86_64-pc-windows-msvc.zip)
    and unzip it.
 2. Open File Explorer, paste `%LOCALAPPDATA%\Programs` into its address bar and press
    Enter. Make a new folder there named `tmpmail`, and move `tmpmail.exe` into it.
@@ -268,7 +268,7 @@ macOS asks again after each update.
 #### 🖥️ Desktop app
 
 Download
-[`tmpmail-desktop-0.1.6-x64-setup.exe`](https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.6/tmpmail-desktop-0.1.6-x64-setup.exe)
+[`tmpmail-desktop-0.1.7-x64-setup.exe`](https://github.com/qorvyx/tmpmail/releases/download/gui-v0.1.7/tmpmail-desktop-0.1.7-x64-setup.exe)
 and run it. The app isn't code-signed, so Windows warns:
 
 1. Edge may say the file "isn't commonly downloaded": open the downloads list, click **⋯**
@@ -323,7 +323,7 @@ SHA256` prints the hash to compare). Every file also has a GitHub build attestat
 proves it was built from this repository (needs the GitHub CLI 2.49 or later, logged in):
 
 ```sh
-gh attestation verify tmpmail-0.3.7-x86_64-unknown-linux-musl.tar.gz --repo qorvyx/tmpmail \
+gh attestation verify tmpmail-0.3.8-x86_64-unknown-linux-musl.tar.gz --repo qorvyx/tmpmail \
   --signer-workflow qorvyx/tmpmail/.github/workflows/release.yml
 ```
 
@@ -543,11 +543,11 @@ In GitHub Actions:
 - name: Install tmpmail
   run: |
     mkdir -p ~/.local/bin && cd "$RUNNER_TEMP"
-    curl -sSfL -O https://github.com/qorvyx/tmpmail/releases/download/v0.3.7/tmpmail-0.3.7-x86_64-unknown-linux-musl.tar.gz \
-      -O https://github.com/qorvyx/tmpmail/releases/download/v0.3.7/SHA256SUMS
+    curl -sSfL -O https://github.com/qorvyx/tmpmail/releases/download/v0.3.8/tmpmail-0.3.8-x86_64-unknown-linux-musl.tar.gz \
+      -O https://github.com/qorvyx/tmpmail/releases/download/v0.3.8/SHA256SUMS
     sha256sum -c --ignore-missing SHA256SUMS
-    tar xzf tmpmail-0.3.7-x86_64-unknown-linux-musl.tar.gz --strip-components=1 \
-      -C ~/.local/bin tmpmail-0.3.7-x86_64-unknown-linux-musl/tmpmail
+    tar xzf tmpmail-0.3.8-x86_64-unknown-linux-musl.tar.gz --strip-components=1 \
+      -C ~/.local/bin tmpmail-0.3.8-x86_64-unknown-linux-musl/tmpmail
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
 - name: Sign-up test

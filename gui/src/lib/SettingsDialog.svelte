@@ -210,7 +210,7 @@
             <h3 id="set-keys" class="text-xs font-semibold">tempmail.lol API key</h3>
             <p class="mt-0.5 mb-2 text-2xs text-muted">
               tempmail.lol makes inboxes only with your own key. Get one free at
-              <span class="selectable font-mono">tempmail.lol/account</span>. It's saved in the config file, readable only by you.
+              <span class="selectable font-mono">tempmail.lol/account</span>. It's saved in the config file, which on Linux and macOS only you can read.
             </p>
             <div class="flex items-center gap-2">
               <input

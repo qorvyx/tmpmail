@@ -469,7 +469,14 @@ impl Http {
         let detail = if e.is_timeout() {
             "request timed out".to_string()
         } else if e.is_connect() {
-            format!("connection failed: {}", root_cause(&e))
+            let last = root_cause(&e);
+            // Only for a refused or unrouted connection: not a DNS, TLS
+            // or proxy failure, which another try wouldn't explain better.
+            let best = e
+                .url()
+                .filter(|_| socket_level(&e))
+                .and_then(best_connect_error);
+            format!("connection failed: {}", best.unwrap_or(last))
         } else {
             root_cause(&e)
         };
@@ -546,6 +553,133 @@ fn timed_out(e: &std::io::Error) -> bool {
     false
 }
 
+/// How long [`best_connect_error`] tries the addresses (all at once).
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// The most addresses it tries.
+const MAX_PROBES: usize = 4;
+/// How long its answer for a host is kept: a provider that is down is
+/// polled again and again.
+const PROBE_TTL: Duration = Duration::from_secs(30);
+
+/// Whether a connect error is the socket's own: refused, unreachable,
+/// address not available, timed out (an `io::Error` of those kinds in its
+/// chain), the case where another address may have said more.
+fn socket_level(e: &reqwest::Error) -> bool {
+    use std::io::ErrorKind::*;
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cur {
+        if let Some(io) = err.downcast_ref::<std::io::Error>() {
+            return matches!(
+                io.kind(),
+                ConnectionRefused
+                    | NetworkUnreachable
+                    | HostUnreachable
+                    | AddrNotAvailable
+                    | NetworkDown
+                    | TimedOut
+            );
+        }
+        cur = err.source();
+    }
+    false
+}
+
+/// The most useful reason a connection to `url`'s host failed. reqwest
+/// tries each of its addresses but reports only the last attempt's error,
+/// often IPv6's "Network is unreachable" on a machine without IPv6 while
+/// the server's IPv4 address refuses the connection, which is the real
+/// news. So each address (up to [`MAX_PROBES`]) is tried again here and
+/// the most telling error kept, with the address. `None` when there is
+/// only one address (its error is already the one reported), any of them
+/// connects now, or a proxy is set (reqwest connected to the proxy).
+fn best_connect_error(url: &reqwest::Url) -> Option<String> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    static CACHE: Mutex<Vec<(String, std::time::Instant, Option<String>)>> = Mutex::new(Vec::new());
+    const PROXIES: &[&str] = &[
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ];
+    if PROXIES.iter().any(|v| std::env::var_os(v).is_some()) {
+        return None;
+    }
+    let host = url
+        .host_str()?
+        .trim_start_matches('[')
+        .trim_end_matches(']');
+    let port = url.port_or_known_default()?;
+    let key = format!("{host}:{port}");
+    {
+        let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.retain(|(_, at, _)| at.elapsed() < PROBE_TTL);
+        if let Some((_, _, best)) = cache.iter().find(|(k, _, _)| *k == key) {
+            return best.clone();
+        }
+    }
+    // A failed lookup is cached too (as no better error).
+    let addrs: Vec<std::net::SocketAddr> = (host, port)
+        .to_socket_addrs()
+        .map(|a| a.take(MAX_PROBES).collect())
+        .unwrap_or_default();
+    let best = if addrs.len() < 2 {
+        None
+    } else {
+        // All at once, so the whole probe takes at most PROBE_TIMEOUT.
+        let results: Vec<_> = std::thread::scope(|s| {
+            let tries: Vec<_> = addrs
+                .iter()
+                .map(|addr| s.spawn(move || TcpStream::connect_timeout(addr, PROBE_TIMEOUT)))
+                .collect();
+            addrs
+                .iter()
+                .zip(tries)
+                .map(|(addr, t)| (*addr, t.join()))
+                .collect()
+        });
+        let mut errors = Vec::new();
+        let mut connected = false;
+        for (addr, r) in results {
+            match r {
+                Ok(Ok(_)) => connected = true,
+                Ok(Err(e)) => errors.push((addr, e)),
+                Err(_) => {}
+            }
+        }
+        if connected {
+            None
+        } else {
+            most_useful(&errors)
+        }
+    };
+    CACHE.lock().unwrap_or_else(PoisonError::into_inner).push((
+        key,
+        std::time::Instant::now(),
+        best.clone(),
+    ));
+    best
+}
+
+/// The error that says most about why a server can't be reached, with
+/// its address: refused (the server is there and says no) first, then a
+/// time-out, then anything else, and "unreachable" (this machine has no
+/// route, often for IPv6) last.
+fn most_useful(errors: &[(std::net::SocketAddr, std::io::Error)]) -> Option<String> {
+    use std::io::ErrorKind::*;
+    let rank = |e: &std::io::Error| match e.kind() {
+        ConnectionRefused => 0,
+        TimedOut => 1,
+        NetworkUnreachable | HostUnreachable | AddrNotAvailable | NetworkDown => 3,
+        _ => 2,
+    };
+    errors
+        .iter()
+        .min_by_key(|(_, e)| rank(e))
+        .map(|(addr, e)| format!("{e} at {addr}"))
+}
+
 fn root_cause(e: &(dyn std::error::Error + 'static)) -> String {
     let mut cur = e;
     while let Some(next) = cur.source() {
@@ -577,6 +711,32 @@ fn snippet(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_most_useful_connect_error_is_reported() {
+        use std::io::{Error as IoError, ErrorKind};
+        let v6: std::net::SocketAddr = "[2a01:4f9::2]:443".parse().unwrap();
+        let v4: std::net::SocketAddr = "135.181.20.167:443".parse().unwrap();
+        let errors = vec![
+            (v6, IoError::from(ErrorKind::NetworkUnreachable)),
+            (v4, IoError::from(ErrorKind::ConnectionRefused)),
+        ];
+        let best = most_useful(&errors).unwrap();
+        assert!(best.contains("refused"), "{best}");
+        assert!(best.ends_with(" at 135.181.20.167:443"), "{best}");
+        let errors = vec![
+            (v4, IoError::from(ErrorKind::NetworkUnreachable)),
+            (v6, IoError::from(ErrorKind::TimedOut)),
+        ];
+        assert!(most_useful(&errors).unwrap().contains("[2a01:4f9::2]:443"));
+        assert_eq!(most_useful(&[]), None);
+    }
+
+    #[test]
+    fn a_single_address_keeps_reqwests_own_error() {
+        let url = reqwest::Url::parse("http://127.0.0.1:9/").unwrap();
+        assert_eq!(best_connect_error(&url), None);
+    }
 
     #[test]
     fn a_paced_provider_is_kept_under_its_limit() {

@@ -385,7 +385,7 @@ by `new`). It also shows what each one supports:
 
 | Option | Explanation |
 |---|---|
-| `--check` | Contact each provider now and show `ok` with the response time, or `DOWN` with the reason. |
+| `--check` | Contact each provider now and show `ok` with the response time, or `DOWN` with the reason. When a service can't be connected to, the reason is the most telling one across its addresses (`Connection refused … at 203.0.113.5:443` rather than an IPv6 `Network is unreachable` from a machine without IPv6); every command reports it so. |
 
 A provider that can't make inboxes as tmpmail is set up says what it needs after its
 lifetime (tempmail.lol without a key: `needs your own free API key`). A provider that works

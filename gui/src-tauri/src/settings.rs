@@ -259,8 +259,12 @@ pub fn save(input: &Input) -> Result<Gui, String> {
     let changed = edited != text && (exists || !edited.trim().is_empty());
     if changed {
         // The CLI must still read it.
-        let cfg = Config::parse(&edited)
-            .map_err(|e| format!("tmpmail would write a config it can't read: {e}"))?;
+        let cfg = Config::parse(&edited).map_err(|e| {
+            format!(
+                "tmpmail would write a config it can't read: {}",
+                tmpmail::config::hide_key_lines(&e.to_string())
+            )
+        })?;
         // A file with a key is the owner's alone, whatever it was before.
         write_replacing(&path, &edited, cfg.tempmail_lol_key.is_some())?;
     } else if exists && Config::parse(&text).is_ok_and(|c| c.tempmail_lol_key.is_some()) {

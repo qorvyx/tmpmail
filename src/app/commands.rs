@@ -30,6 +30,9 @@ struct ProviderRow {
     /// What it still needs before it can make inboxes (an API key).
     #[serde(skip_serializing_if = "Option::is_none")]
     needs_setup: Option<String>,
+    /// Why it works only in part, when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    degraded: Option<&'static str>,
     status: Option<Health>,
 }
 
@@ -309,6 +312,9 @@ impl App {
         let (msg, id) = self.message_at(n, a.msg.id.as_deref())?;
         self.mark_read_noting(n, &id);
         if a.html {
+            if let Some(note) = self.missing_body_note(&self.state.inboxes[n].address, &msg) {
+                self.warn(&note);
+            }
             let inline = self.inline_images(n, &msg);
             let (view, _) = self.open_html(&msg, a.images, inline)?;
             if let Some(note) = &view.note {
@@ -318,7 +324,7 @@ impl App {
             return Ok(());
         }
         if self.global.json {
-            self.json_out(&msg);
+            self.json_out(&self.message_value(&msg, n));
             return Ok(());
         }
         let text = self.render_message(&msg, n);
@@ -338,11 +344,30 @@ impl App {
     /// Message `msg` of inbox `n`, as text.
     fn print_message(&self, msg: &Message, n: usize) {
         if self.global.json {
-            self.json_out(msg);
+            self.json_out(&self.message_value(msg, n));
             return;
         }
         print!("{}", self.render_message(msg, n));
         self.note_html_version(msg, n);
+    }
+
+    /// A message as `--json` prints it: with `note` when its provider
+    /// delivered no body ([`App::missing_body_note`]).
+    fn message_value(&self, msg: &Message, n: usize) -> Value {
+        let mut v = serde_json::to_value(msg).expect("serializable");
+        if let Some(note) = self.missing_body_note(&self.state.inboxes[n].address, msg) {
+            v["note"] = json!(note);
+        }
+        v
+    }
+
+    /// `ERROR`, with why there is nothing to find when message `msg` of
+    /// inbox `address` came without a body.
+    fn explain_no_body(&self, address: &str, msg: &Message, error: String) -> Error {
+        match self.missing_body_note(address, msg) {
+            Some(note) => Error::NotFound(format!("{error}: {note}")),
+            None => Error::NotFound(error),
+        }
     }
 
     fn note_html_version(&self, msg: &Message, n: usize) {
@@ -409,7 +434,10 @@ impl App {
         }
         out.push('\n');
         let body = body_text(msg.text.as_deref(), msg.html.as_deref(), width);
-        out.push_str(&clean(body.trim_end()));
+        match self.missing_body_note(&self.state.inboxes[n].address, msg) {
+            Some(note) => out.push_str(&self.yellow(&format!("[{}]", clean_line(&note)))),
+            None => out.push_str(&clean(body.trim_end())),
+        }
         out.push('\n');
         out
     }
@@ -699,6 +727,16 @@ impl App {
                         }
                         return Ok((n, msg, text, found));
                     }
+                    // The mail came, but its provider dropped the body
+                    // (Guerrilla): waiting on can't find what's in it.
+                    let address = self.state.inboxes[n].address.clone();
+                    if let Some(note) = self.missing_body_note(&address, &msg) {
+                        return Err(Error::NotFound(format!(
+                            "message {} ({:?}) arrived, but there is nothing to search: {note}",
+                            msg.id,
+                            clean_line(&msg.subject)
+                        )));
+                    }
                 }
                 if looked_at_all {
                     existing.remove(&n);
@@ -798,11 +836,17 @@ impl App {
                 self.print_code(&code, &msg, &body, re.is_some(), &inbox);
                 Ok(())
             }
-            None => Err(Error::NotFound(format!(
-                "no verification code found in message {} ({:?}); try --regex",
-                msg.id,
-                clean_line(&msg.subject)
-            ))),
+            None => match self.missing_body_note(&inbox, &msg) {
+                Some(note) => Err(Error::NotFound(format!(
+                    "no verification code found in message {}: {note}",
+                    msg.id
+                ))),
+                None => Err(Error::NotFound(format!(
+                    "no verification code found in message {} ({:?}); try --regex",
+                    msg.id,
+                    clean_line(&msg.subject)
+                ))),
+            },
         }
     }
 
@@ -814,10 +858,12 @@ impl App {
             links.retain(|l| re.is_match(l));
         }
         if links.is_empty() {
-            return Err(Error::NotFound(format!(
-                "no links found in message {}",
-                msg.id
-            )));
+            let address = self.current()?.address.clone();
+            return Err(self.explain_no_body(
+                &address,
+                &msg,
+                format!("no links found in message {}", msg.id),
+            ));
         }
         if a.first || a.open {
             links.truncate(1);
@@ -1310,6 +1356,7 @@ impl App {
                 in_fallback_order: order.iter().position(|o| o == id).map(|n| n + 1),
                 capabilities: p.caps(),
                 needs_setup: p.setup_missing(),
+                degraded: p.degraded(),
                 status,
             });
         }
@@ -1351,10 +1398,13 @@ impl App {
             } else {
                 format!("{} | {}", flags.join(","), caps.lifetime)
             };
-            let setup = match &r.needs_setup {
-                Some(why) => format!("  {}", self.yellow(why)),
-                None => String::new(),
-            };
+            let mut setup = String::new();
+            if let Some(why) = &r.needs_setup {
+                setup.push_str(&format!("  {}", self.yellow(why)));
+            }
+            if let Some(why) = r.degraded {
+                setup.push_str(&format!("  {}", self.yellow(&format!("degraded: {why}"))));
+            }
             println!(
                 "{order:>3} {:<13} {:<15} {}{}{}",
                 r.id,

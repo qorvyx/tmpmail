@@ -425,7 +425,7 @@ mail.gw, Guerrilla Mail and Maildrop.
 ### Choose the provider
 
 `tmpmail new` tries the services in this order and uses the first one that works:
-`mailtm, dropmail, guerrilla, tempmail_lol, mailgw`. To pick one, or change the order:
+`mailtm, dropmail, tempmail_lol, mailgw, guerrilla`. To pick one, or change the order:
 
 ```sh
 tmpmail new -p guerrilla               # only Guerrilla Mail
@@ -596,6 +596,9 @@ service, 1secmail, has shut down. This is a rewrite, and its old flags still wor
 - **Maildrop is public:** anyone who guesses the name can read the inbox, so it is only used
   when you ask for it.
 - **tempmail.lol** needs [your own free API key](#choose-the-provider) and has no attachments.
+- **Guerrilla Mail is degraded:** the bodies of incoming mail arrive empty at the service
+  (subject, sender and attachments still come through), so it is tried last. tmpmail says so
+  when a message has no body, instead of finding no code or link.
 - Many sites block known disposable domains; [another domain](#choose-the-username-or-the-domain)
   or provider usually gets through.
 

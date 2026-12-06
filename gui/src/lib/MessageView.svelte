@@ -234,6 +234,12 @@
         </div>
       {/if}
     </div>
+    {#if m.note}
+      <p class="mx-6 mt-3 flex shrink-0 gap-2 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger" role="status">
+        <Icon name="alert" size={14} class="mt-px shrink-0" />
+        <span class="selectable">{m.note}</span>
+      </p>
+    {/if}
     <div class="min-h-[max(16rem,50%)] flex-1">
       <Preview
         origin={app.init.origin}

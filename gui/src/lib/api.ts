@@ -21,6 +21,8 @@ export interface ProviderInfo {
   caps: Caps;
   /** What it still needs before it can make inboxes (an API key), or null. */
   setup: string | null;
+  /** Why it works only in part, or null. */
+  degraded: string | null;
 }
 
 export interface ProbePlan {
@@ -49,7 +51,7 @@ export interface SettingsView {
   config_path: string | null;
   config_exists: boolean;
   /** Enabled providers in fallback order, then the others. */
-  providers: { id: string; name: string; enabled: boolean }[];
+  providers: { id: string; name: string; enabled: boolean; degraded: string | null }[];
   poll_interval: number;
   push: boolean;
   http_timeout: number;
@@ -127,6 +129,8 @@ export interface OpenedMessage {
   links: string[];
   /** Whether the message has an HTML body. */
   html: boolean;
+  /** Why the message has no body (its provider dropped it), or null. */
+  note: string | null;
 }
 
 export type OpenedEvent = OpenedMessage | { address: string; id: string; error: string };

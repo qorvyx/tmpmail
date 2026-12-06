@@ -15,7 +15,7 @@
   let saving = $state(false);
 
   // The form.
-  let providers = $state<{ id: string; name: string; enabled: boolean }[]>([]);
+  let providers = $state<{ id: string; name: string; enabled: boolean; degraded: string | null }[]>([]);
   let pollInterval = $state(5);
   let push = $state(true);
   let httpTimeout = $state(20);
@@ -181,6 +181,7 @@
                   <label for="prov-{p.id}" class={["min-w-0 flex-1 text-xs", p.enabled ? "font-semibold" : "text-muted"]}>
                     {p.name}
                     {#if p.id === "maildrop"}<span class="ml-1 font-normal text-danger">public inboxes</span>{/if}
+                    {#if p.degraded}<span class="ml-1 font-normal text-danger">degraded: {p.degraded}</span>{/if}
                   </label>
                   <span class="w-12 text-right text-2xs text-muted tabular-nums">{rank >= 0 ? `${rank + 1} of ${enabled.length}` : "off"}</span>
                   <button

@@ -90,6 +90,8 @@ pub struct ProviderRow {
     id: &'static str,
     name: &'static str,
     enabled: bool,
+    /// Why it works only in part, when it does.
+    degraded: Option<&'static str>,
 }
 
 /// What the settings screen shows.
@@ -165,6 +167,7 @@ fn row(id: &'static str, enabled: bool) -> Option<ProviderRow> {
         id,
         name: p.name(),
         enabled,
+        degraded: p.degraded(),
     })
 }
 
@@ -260,6 +263,9 @@ pub fn save(input: &Input) -> Result<Gui, String> {
             .map_err(|e| format!("tmpmail would write a config it can't read: {e}"))?;
         // A file with a key is the owner's alone, whatever it was before.
         write_replacing(&path, &edited, cfg.tempmail_lol_key.is_some())?;
+    } else if exists && Config::parse(&text).is_ok_and(|c| c.tempmail_lol_key.is_some()) {
+        // Unchanged, but a key put in by hand: made the owner's alone too.
+        make_private(&path)?;
     }
     let gui = input.gui();
     save_gui(&gui)?;
@@ -341,6 +347,20 @@ fn put(doc: &mut DocumentMut, key: &str, mut value: Value, is_default: bool) {
             doc.insert(key, Item::Value(value));
         }
     }
+}
+
+/// Makes `path` readable by its owner only (Unix; on Windows the config is
+/// in the user's own profile).
+fn make_private(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 /// Writes through a temporary file in the same directory, then renames it,

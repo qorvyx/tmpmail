@@ -146,6 +146,7 @@ fn provider_list() -> Vec<Value> {
                 "name": p.name(),
                 "caps": p.caps(),
                 "setup": p.setup_missing(),
+                "degraded": p.degraded(),
             })
         })
         .collect()

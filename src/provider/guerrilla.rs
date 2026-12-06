@@ -102,6 +102,19 @@ impl Guerrilla {
     }
 }
 
+/// Whether a body is the empty shell Guerrilla sends for incoming mail it
+/// lost the body of: nothing, or `<pre></pre>` with only white space or
+/// `&nbsp;` in it. (Mail with only an image or a link has a body.)
+fn is_blank_html(html: &str) -> bool {
+    let rest: String = html
+        .replace("&nbsp;", "")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    rest.is_empty() || rest == "<pre></pre>"
+}
+
 fn id_of(v: &Value) -> String {
     match v {
         Value::Number(n) => n.to_string(),
@@ -216,6 +229,12 @@ impl Provider for Guerrilla {
         Ok(DOMAINS.iter().map(|d| d.to_string()).collect())
     }
 
+    fn degraded(&self) -> Option<&'static str> {
+        // Subject, sender and attachments still come through; the body is
+        // empty in Guerrilla's own web inbox too.
+        Some("mail bodies arrive empty at the service")
+    }
+
     fn health(&self) -> Result<()> {
         // Starts an anonymous session but no inbox is kept.
         self.call("get_email_address", &[("lang", "en")])
@@ -271,6 +290,9 @@ impl Provider for Guerrilla {
         }
         let s = Self::summary(&v);
         let body = str_field(&v, "mail_body").to_string();
+        // Incoming mail comes back as `<pre></pre>`: no body at all (see
+        // `degraded`), not an empty HTML version to point at.
+        let html = (!is_blank_html(&body)).then(|| unproxy_images(&body, &self.web));
         Ok(Message {
             id: s.id,
             from: s.from,
@@ -279,7 +301,7 @@ impl Provider for Guerrilla {
             date: s.date,
             // Even plain-text mail comes back HTML-escaped inside <pre>.
             text: None,
-            html: Some(unproxy_images(&body, &self.web)),
+            html,
             attachments: attachments(&v),
         })
     }
@@ -410,5 +432,42 @@ mod tests {
 
         let data = p.attachment(&mut inbox, &msg, &msg.attachments[0]).unwrap();
         assert_eq!(data, b"%PDF-1.4");
+    }
+
+    #[test]
+    fn an_empty_body_is_no_body_and_says_why() {
+        assert!(is_blank_html("<pre></pre>"));
+        assert!(is_blank_html(" <pre>\n&nbsp;</pre> "));
+        assert!(!is_blank_html("<pre>code 1234</pre>"));
+        assert!(!is_blank_html(
+            r#"<a href="https://x.example/v"><img src="b.png"></a>"#
+        ));
+        let mut s = Server::new();
+        s.mock("GET", "/")
+            .match_query(Matcher::UrlEncoded("f".into(), "fetch_email".into()))
+            .with_body(
+                r#"{"mail_id":"7","mail_from":"a@b.c","mail_subject":"Your code",
+                "mail_body":"<pre></pre>","mail_timestamp":1791194910,"mail_size":"0"}"#,
+            )
+            .create();
+        let p = Guerrilla {
+            base: s.url(),
+            web: s.url(),
+            http: Http::new("guerrilla"),
+        };
+        let mut inbox = Inbox::new("guerrilla", "x@grr.la".into(), json!({"sid_token": "s"}));
+        let msg = p.get(&mut inbox, "7").unwrap();
+        assert_eq!((msg.text.as_deref(), msg.html.as_deref()), (None, None));
+        let note = crate::provider::missing_body_note("guerrilla", &msg).unwrap();
+        assert!(
+            note.starts_with("Guerrilla Mail delivered no body"),
+            "{note}"
+        );
+        assert!(crate::provider::missing_body_note("mailtm", &msg).is_none());
+        let full = Message {
+            html: Some("<pre>hi</pre>".into()),
+            ..msg
+        };
+        assert!(crate::provider::missing_body_note("guerrilla", &full).is_none());
     }
 }

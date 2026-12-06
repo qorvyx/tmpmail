@@ -440,6 +440,19 @@ impl Ui {
             .and_then(|n| self.messages().get(n))
     }
 
+    /// `what` (nothing found in the open message), with why when its
+    /// provider delivered no body.
+    fn none_in_message(&self, what: &str) -> String {
+        let note = self
+            .message()
+            .zip(self.inbox())
+            .and_then(|(m, i)| crate::provider::missing_body_note(&i.provider, m));
+        match note {
+            Some(note) => format!("{what}: {note}"),
+            None => what.to_string(),
+        }
+    }
+
     fn message(&self) -> Option<&Message> {
         match &self.preview {
             Preview::Ready(m) => Some(m),
@@ -759,12 +772,18 @@ impl Ui {
             }
             KeyCode::Char('y') => match self.message().map(code_of) {
                 Some(Some(code)) => self.copy(app, &code, &format!("code {code}")),
-                Some(None) => self.say("no code found in this message"),
+                Some(None) => {
+                    let why = self.none_in_message("no code found in this message");
+                    self.say(why)
+                }
                 None => {}
             },
             KeyCode::Char('L') => match self.message().map(message_links) {
                 Some(links) if !links.is_empty() => self.copy(app, &links[0], "the first link"),
-                Some(_) => self.say("no links in this message"),
+                Some(_) => {
+                    let why = self.none_in_message("no links in this message");
+                    self.say(why)
+                }
                 None => {}
             },
             KeyCode::Char('O') => match self.message().map(message_links) {
@@ -774,7 +793,10 @@ impl Ui {
                         Err(e) => self.say(format!("could not open the link: {e:#}")),
                     }
                 }
-                Some(_) => self.say("no links in this message"),
+                Some(_) => {
+                    let why = self.none_in_message("no links in this message");
+                    self.say(why)
+                }
                 None => {}
             },
             KeyCode::Char('o') => {
@@ -1144,7 +1166,10 @@ impl Ui {
                     .as_ref()
                     .is_none_or(|(id, w, _, _)| *id != msg.id || *w != inner.width);
                 if fresh {
-                    let text = render_message(msg, inner.width);
+                    let note = self
+                        .inbox()
+                        .and_then(|i| crate::provider::missing_body_note(&i.provider, msg));
+                    let text = render_message(msg, inner.width, note.as_deref());
                     let lines = wrapped(text.clone()).line_count(inner.width);
                     self.rendered = Some((msg.id.clone(), inner.width, text, lines));
                 }
@@ -1318,7 +1343,8 @@ fn loading_text() -> String {
 }
 
 /// Headers, the code strip (when there is a code), attachments and body.
-fn render_message(msg: &Message, width: u16) -> Text<'static> {
+/// `note`: shown instead of the body, which the provider dropped.
+fn render_message(msg: &Message, width: u16, note: Option<&str>) -> Text<'static> {
     let key = |k: &str| Span::styled(format!("{k:<9}"), Style::new().dim());
     let mut lines = vec![
         Line::from(vec![key("From"), Span::raw(clean_line(&msg.from))]),
@@ -1360,6 +1386,13 @@ fn render_message(msg: &Message, width: u16) -> Text<'static> {
             Span::styled("  y copies the code", Style::new().dim()),
         ]));
         lines.push(Line::from(""));
+    }
+    if let Some(note) = note {
+        lines.push(Line::from(Span::styled(
+            format!("[{}]", clean_line(note)),
+            Style::new().fg(Color::Yellow),
+        )));
+        return Text::from(lines);
     }
     let body = body_text(
         msg.text.as_deref(),
@@ -1453,6 +1486,9 @@ fn draw_picker(f: &mut Frame, state: &mut ListState) {
             if p.setup_missing().is_some() {
                 tags.push("needs an API key");
             }
+            if p.degraded().is_some() {
+                tags.push("degraded");
+            }
             (p.name(), p.caps().lifetime, tags)
         })
         .collect();
@@ -1512,7 +1548,7 @@ mod tests {
             text: Some("Your code is 482913. It expires in 10 minutes.".into()),
             ..Default::default()
         };
-        let text = render_message(&msg, 80);
+        let text = render_message(&msg, 80, None);
         assert!(
             text.lines
                 .iter()
@@ -1522,7 +1558,7 @@ mod tests {
             text: Some("Hello there".into()),
             ..msg
         };
-        let text = render_message(&plain, 80);
+        let text = render_message(&plain, 80, None);
         assert!(
             !text
                 .lines

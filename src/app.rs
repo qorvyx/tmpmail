@@ -395,6 +395,18 @@ impl App {
         })
     }
 
+    /// What to show for a message of inbox `address` that came without a
+    /// body from a provider known to drop them
+    /// ([`provider::missing_body_note`]).
+    pub fn missing_body_note(
+        &self,
+        address: &str,
+        msg: &crate::provider::Message,
+    ) -> Option<String> {
+        let n = self.state.position(address)?;
+        provider::missing_body_note(&self.state.inboxes[n].provider, msg)
+    }
+
     /// [`App::mark_read`], noting a failure instead of returning it: the
     /// message was shown either way.
     pub fn mark_read_noting(&mut self, n: usize, id: &str) {
@@ -546,6 +558,11 @@ impl App {
                 Err(e) if e.is_provider_failure() => {
                     self.warn(&format!("{e}, trying the next provider"));
                     failures.push((p.id(), e));
+                }
+                // Its key was removed meanwhile (the desktop app's settings).
+                Err(Error::Usage(_)) if p.setup_missing().is_some() => {
+                    let why = p.setup_missing().unwrap_or_default();
+                    skipped.push(format!("{} skipped: {why}", p.id()));
                 }
                 // A requested domain may belong to a later provider.
                 Err(e @ Error::DomainUnavailable { .. }) => unavailable.push(e.to_string()),

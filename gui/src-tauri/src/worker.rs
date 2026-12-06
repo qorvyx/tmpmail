@@ -472,6 +472,7 @@ impl Front {
                     "name": crate::notify::sender_name(&msg.from),
                     "links": mail.links,
                     "html": msg.html.is_some(),
+                    "note": app.missing_body_note(&address, msg).map(|n| clean_line(&n)),
                 });
                 let key = self.shared.mails.lock().expect("mails lock").insert(mail);
                 event["key"] = json!(key);

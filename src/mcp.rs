@@ -468,7 +468,12 @@ impl Server<'_> {
         let (msg, id) = self.app.message_at(n, a.id.as_deref())?;
         self.app.mark_read_noting(n, &id);
         let inbox = self.app.state.inboxes[n].address.clone();
-        Ok(message_json(&inbox, &msg, a.include_html.unwrap_or(false)))
+        Ok(message_json(
+            &inbox,
+            &msg,
+            a.include_html.unwrap_or(false),
+            self.app.missing_body_note(&inbox, &msg),
+        ))
     }
 
     /// Runs the CLI's `wait` loop on one inbox with an agent-sized timeout.
@@ -493,7 +498,12 @@ impl Server<'_> {
 
     fn wait_for_message(&mut self, a: WaitOnly) -> Result<Value> {
         let (inbox, msg, _, ()) = self.wait(&a.wait, |_, _| Some(()))?;
-        Ok(message_json(&inbox, &msg, a.include_html.unwrap_or(false)))
+        Ok(message_json(
+            &inbox,
+            &msg,
+            a.include_html.unwrap_or(false),
+            self.app.missing_body_note(&inbox, &msg),
+        ))
     }
 
     fn get_code(&mut self, a: CodeArgs) -> Result<Value> {
@@ -503,7 +513,11 @@ impl Server<'_> {
                 let (inbox, msg) = self.fetch(a.wait.inbox.as_deref(), Some(id))?;
                 let body = message_body(&msg);
                 let code = extract::otp(&msg.subject, &body, re.as_ref()).ok_or_else(|| {
-                    Error::NotFound(format!("no verification code found in message {id}"))
+                    let error = format!("no verification code found in message {id}");
+                    Error::NotFound(match self.app.missing_body_note(&inbox, &msg) {
+                        Some(note) => format!("{error}: {note}"),
+                        None => error,
+                    })
                 })?;
                 (inbox, msg, body, code)
             }
@@ -548,10 +562,13 @@ impl Server<'_> {
             }
         };
         if links.is_empty() {
-            return Err(Error::NotFound(format!(
-                "no matching links in message {}",
-                msg.id
-            )));
+            let error = format!("no matching links in message {}", msg.id);
+            return Err(Error::NotFound(
+                match self.app.missing_body_note(&inbox, &msg) {
+                    Some(note) => format!("{error}: {note}"),
+                    None => error,
+                },
+            ));
         }
         Ok(json!({
             "links": links,
@@ -671,7 +688,8 @@ fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
 
 /// What agents get for a message: the readable text (HTML converted), its
 /// links in ranked order, and attachment names. Raw HTML only on request.
-fn message_json(inbox: &str, msg: &Message, include_html: bool) -> Value {
+/// `note`: why the message has no body (its provider dropped it).
+fn message_json(inbox: &str, msg: &Message, include_html: bool, note: Option<String>) -> Value {
     let mut v = json!({
         "inbox": inbox,
         "id": msg.id,
@@ -686,6 +704,9 @@ fn message_json(inbox: &str, msg: &Message, include_html: bool) -> Value {
     });
     if include_html {
         v["html"] = json!(msg.html);
+    }
+    if let Some(note) = note {
+        v["note"] = json!(note);
     }
     v
 }

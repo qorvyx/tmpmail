@@ -2,9 +2,10 @@ use clap::{Args, Parser, Subcommand};
 use clap_complete::Shell;
 
 const AFTER_HELP: &str = "\
-Providers: mail.tm (default), DropMail.me, Guerrilla Mail, tempmail.lol, mail.gw,
-and Maildrop (public inboxes, opt-in). `new` falls back to the next provider when
-one is down. Thanks to mail.tm (https://mail.tm) for its free API.
+Providers: mail.tm (default), DropMail.me, tempmail.lol (with your own key), mail.gw,
+Guerrilla Mail (degraded: bodies arrive empty) and Maildrop (public inboxes, opt-in).
+`new` falls back to the next provider when one is down.
+Thanks to mail.tm (https://mail.tm) for its free API.
 
 Exit codes: 0 ok, 1 error, 2 wait timed out, 3 provider failure,
 4 nothing found (no inbox, message or code), 64 usage error.";

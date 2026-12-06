@@ -20,7 +20,8 @@ pub use source::{
 
 /// Providers tried by `new` when none is configured. Public-inbox providers
 /// (maildrop) are left out on purpose: anyone who guesses the name reads the mail.
-pub const DEFAULT_ORDER: &[&str] = &["mailtm", "dropmail", "guerrilla", "tempmail_lol", "mailgw"];
+/// Degraded providers ([`Provider::degraded`]) come last.
+pub const DEFAULT_ORDER: &[&str] = &["mailtm", "dropmail", "tempmail_lol", "mailgw", "guerrilla"];
 
 type Constructor = fn() -> Box<dyn Provider>;
 
@@ -337,6 +338,25 @@ pub trait Provider {
     fn setup_missing(&self) -> Option<String> {
         None
     }
+
+    /// Why the provider works only in part (Guerrilla Mail: mail bodies
+    /// arrive empty at the service), short, for `providers` and the front
+    /// ends; `None` when it works fully.
+    fn degraded(&self) -> Option<&'static str> {
+        None
+    }
+}
+
+/// What to show instead of the body of message `msg` of a `provider`
+/// inbox when the body is missing and the provider is known to drop
+/// bodies ([`Provider::degraded`]): the front ends say so instead of
+/// showing nothing, or finding no code or link.
+pub fn missing_body_note(provider: &str, msg: &Message) -> Option<String> {
+    let p = get(provider).ok()?;
+    let reason = p.degraded()?;
+    let blank = |s: &Option<String>| s.as_deref().is_none_or(|b| b.trim().is_empty());
+    (blank(&msg.text) && blank(&msg.html))
+        .then(|| format!("{} delivered no body for this message ({reason})", p.name()))
 }
 
 /// A provider whose headers come out decoded: RFC 2047 encoded-words in
@@ -420,6 +440,9 @@ impl Provider for Decoded {
     }
     fn setup_missing(&self) -> Option<String> {
         self.0.setup_missing()
+    }
+    fn degraded(&self) -> Option<&'static str> {
+        self.0.degraded()
     }
 }
 

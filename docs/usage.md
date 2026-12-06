@@ -381,7 +381,12 @@ by `new`). It also shows what each one supports:
 | `--check` | Contact each provider now and show `ok` with the response time, or `DOWN` with the reason. |
 
 A provider that can't make inboxes as tmpmail is set up says what it needs after its
-lifetime (tempmail.lol without a key: `needs your own free API key`).
+lifetime (tempmail.lol without a key: `needs your own free API key`). A provider that works
+only in part says `degraded:` and why. Guerrilla Mail is degraded: the bodies of incoming
+mail arrive empty at the service, so it is last in the default order, and `read`, `otp`,
+`links`, the TUI and the desktop app say "Guerrilla Mail delivered no body for this message"
+instead of showing nothing (`otp` and `links` still exit 4; `otp --wait` and `wait --otp`/`--link`
+stop with exit 4 when such a mail arrives, instead of waiting until the timeout).
 
 ### `mcp`: server for AI agents
 

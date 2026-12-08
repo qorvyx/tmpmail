@@ -20,7 +20,7 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The README's release links are checked on a `v*` tag, in release.yml
-      # (scripts/check-readme-version.sh); its crates.io badge is live.
+      # (scripts/check-readme-version.sh), the release badge included.
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       # The lib as the desktop app uses it: no clap, ratatui or qrcode.

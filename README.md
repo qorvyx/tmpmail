@@ -10,9 +10,9 @@
 <p align="center">
   <a href="https://github.com/qorvyx/tmpmail/actions/workflows/ci.yml"><img src="https://github.com/qorvyx/tmpmail/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/qorvyx/tmpmail/actions/workflows/providers.yml"><img src="https://github.com/qorvyx/tmpmail/actions/workflows/providers.yml/badge.svg" alt="Providers"></a>
-  <a href="https://github.com/qorvyx/tmpmail/releases/latest"><img src="https://img.shields.io/github/v/release/qorvyx/tmpmail" alt="Latest release"></a>
-  <a href="https://crates.io/crates/tmpmail"><img src="https://img.shields.io/badge/crates.io-tmpmail-e6713a" alt="crates.io"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+  <a href="https://github.com/qorvyx/tmpmail/releases/latest"><img src="assets/badges/release.svg" alt="Latest release"></a>
+  <a href="https://crates.io/crates/tmpmail"><img src="assets/badges/crates-io.svg" alt="crates.io"></a>
+  <a href="LICENSE"><img src="assets/badges/license.svg" alt="License: GPL-3.0-or-later"></a>
 </p>
 
 ```sh

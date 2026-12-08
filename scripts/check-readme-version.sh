@@ -4,7 +4,9 @@
 # names one: the attestation example, the install URL and its tar path
 # (`tmpmail-VERSION-TARGET`, `/download/vVERSION/`), the .deb and .rpm
 # names (`tmpmail-cli_VERSION_amd64.deb`, `tmpmail-cli-VERSION-1.x86_64.rpm`),
-# and the library's `version = "MAJOR.MINOR"`. Run by release.yml on a `v*` tag.
+# and the library's `version = "MAJOR.MINOR"`; and that the release badge
+# (assets/badges/release.svg, next to README) shows vVERSION. Run by
+# release.yml on a `v*` tag.
 set -euo pipefail
 if [ $# -lt 1 ] || [ -z "$1" ]; then
   echo "usage: $0 VERSION [README]" >&2
@@ -27,6 +29,13 @@ need "tmpmail-$v-x86_64-unknown-linux-musl/tmpmail" "version $v in the install t
 need "tmpmail-cli_${v}_amd64.deb" "version $v in the .deb name"
 need "tmpmail-cli-$v-1.x86_64.rpm" "version $v in the .rpm name"
 need "tmpmail = { version = \"$minor\"" "library version $minor"
+# The release badge is a file in the repo, not a live shields.io lookup (those
+# time out behind GitHub's image proxy), so it is bumped by hand each release.
+badge="$(dirname "$readme")/assets/badges/release.svg"
+if ! grep -Fq -- "<title>release: v$v</title>" "$badge" 2>/dev/null; then
+  echo "::error file=$badge::$badge doesn't show v$v: regenerate it with curl -sfo $badge https://img.shields.io/badge/release-v$v-orange"
+  fail=1
+fi
 # Every version named in those forms, whole (a pre-release suffix included).
 while IFS= read -r hit; do
   line="${hit%%:*}"

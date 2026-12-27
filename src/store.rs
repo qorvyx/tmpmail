@@ -268,8 +268,13 @@ impl State {
 
     /// Forgets expired inboxes and returns how many were dropped.
     pub fn prune_expired(&mut self) -> usize {
+        self.prune_expired_except(|_| false)
+    }
+
+    /// [`State::prune_expired`], but keeps those `keep` is true for.
+    pub(crate) fn prune_expired_except(&mut self, keep: impl Fn(&Inbox) -> bool) -> usize {
         let before = self.inboxes.len();
-        self.inboxes.retain(|i| !i.is_expired());
+        self.inboxes.retain(|i| !i.is_expired() || keep(i));
         self.fix_active();
         before - self.inboxes.len()
     }

@@ -7,7 +7,7 @@
 
 use std::time::Duration as StdDuration;
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use reqwest::blocking::RequestBuilder;
 use serde_json::{Value, json};
 
@@ -34,6 +34,14 @@ impl TempmailKey {
     pub fn new() -> Self {
         TempmailKey {
             base: base_url("tempmailkey", BASE),
+            http: Http::new("tempmailkey"),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn at(base: String) -> Self {
+        TempmailKey {
+            base,
             http: Http::new("tempmailkey"),
         }
     }
@@ -178,6 +186,11 @@ impl Provider for TempmailKey {
             .map(|_| ())
     }
 
+    /// The website extends an inbox up to 7 days in total.
+    fn latest_expiry(&self, inbox: &Inbox) -> Option<DateTime<Utc>> {
+        Some(inbox.created_at + Duration::days(7))
+    }
+
     fn push(&self, inbox: &Inbox) -> Option<Box<dyn PushStream>> {
         Some(Box::new(Wait {
             url: self.url("/inbox/wait"),
@@ -250,10 +263,7 @@ mod tests {
     use mockito::{Matcher, Server};
 
     fn provider(s: &Server) -> TempmailKey {
-        TempmailKey {
-            base: s.url(),
-            http: Http::new("tempmailkey"),
-        }
+        TempmailKey::at(s.url())
     }
 
     fn inbox() -> Inbox {

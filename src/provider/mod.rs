@@ -21,6 +21,7 @@ pub use source::{
 
 /// Providers tried by `new` when none is configured. Public-inbox providers
 /// (maildrop) are left out on purpose: anyone who guesses the name reads the mail.
+/// So is mail.gw, unreachable since November 2026; `-p mailgw` still tries it.
 /// A degraded provider ([`Provider::degraded`]) belongs last here; nothing
 /// reorders it by itself.
 pub const DEFAULT_ORDER: &[&str] = &[
@@ -30,7 +31,6 @@ pub const DEFAULT_ORDER: &[&str] = &[
     "guerrilla",
     "tempmailkey",
     "tempmail_lol",
-    "mailgw",
 ];
 
 type Constructor = fn() -> Box<dyn Provider>;
@@ -360,6 +360,29 @@ pub trait Provider {
     fn degraded(&self) -> Option<&'static str> {
         None
     }
+
+    /// The latest `inbox` can last if it is extended outside tmpmail (on
+    /// the service's website), where that is possible. Until then the
+    /// stored expiry may be out of date: see [`may_be_extended`].
+    fn latest_expiry(&self, _inbox: &Inbox) -> Option<DateTime<Utc>> {
+        None
+    }
+}
+
+/// Whether `inbox` is past its stored expiry but may have been extended on
+/// the service's website: only the service knows (a listing updates the
+/// stored expiry, or fails with [`Error::Expired`]).
+pub(crate) fn may_be_extended(inbox: &Inbox) -> bool {
+    inbox.is_expired()
+        && get(&inbox.provider)
+            .ok()
+            .and_then(|p| p.latest_expiry(inbox))
+            .is_some_and(|t| t > Utc::now())
+}
+
+#[cfg(test)]
+pub(crate) fn tempmailkey_at(base: String) -> Box<dyn Provider> {
+    Box::new(tempmailkey::TempmailKey::at(base))
 }
 
 /// What to show instead of the body of message `msg` of a `provider`
@@ -458,6 +481,9 @@ impl Provider for Decoded {
     }
     fn degraded(&self) -> Option<&'static str> {
         self.0.degraded()
+    }
+    fn latest_expiry(&self, inbox: &Inbox) -> Option<DateTime<Utc>> {
+        self.0.latest_expiry(inbox)
     }
 }
 

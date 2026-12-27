@@ -332,7 +332,7 @@ Lists the domains you can use with `new -d`. Old flag: `-d` (as the first argume
 
 | Option | Explanation |
 |---|---|
-| `--prune` | Forget inboxes that have already expired. |
+| `--prune` | Forget inboxes that have already expired. A tempmailkey inbox can be extended on its website, so the service is asked first; one it can't be asked about is kept. |
 
 ### `use`: switch the active inbox
 

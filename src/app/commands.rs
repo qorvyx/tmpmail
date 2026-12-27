@@ -1203,9 +1203,32 @@ impl App {
         Ok(())
     }
 
+    /// Asks about each inbox that is past its stored expiry but may have
+    /// been extended on the service's website (which stores the new expiry),
+    /// and returns those the service says are over.
+    fn confirmed_expired(&mut self) -> Vec<String> {
+        let mut over = Vec::new();
+        for n in 0..self.state.inboxes.len() {
+            if provider::may_be_extended(&self.state.inboxes[n])
+                && let Err(Error::Expired(_)) =
+                    self.with_inbox_at(n, |p, inbox| p.list(inbox).map(|_| ()))
+            {
+                over.push(self.state.inboxes[n].address.clone());
+            }
+        }
+        over
+    }
+
     fn inboxes(&mut self, a: InboxesArgs) -> Result<()> {
         if a.prune {
-            let (state, pruned) = self.store.update(State::prune_expired)?;
+            // One that may still be alive is kept unless the service said it
+            // is over: its key can't be had again.
+            let over = self.confirmed_expired();
+            let (state, pruned) = self.store.update(|s| {
+                s.prune_expired_except(|i| {
+                    provider::may_be_extended(i) && !over.contains(&i.address)
+                })
+            })?;
             self.state = state;
             self.note(&format!("forgot {pruned} expired inbox(es)"));
         }
@@ -1584,6 +1607,55 @@ mod tests {
     use crate::provider::Attachment;
     use crate::render::{base64, safe_html_document_images};
     use chrono::TimeZone;
+
+    #[test]
+    fn pruning_keeps_an_inbox_extended_on_the_website() {
+        let mut s = mockito::Server::new();
+        let answers = [
+            (
+                "k1",
+                200,
+                r#"{"expires_at":"2099-01-01T00:00:00Z","messages":[]}"#,
+            ),
+            ("k2", 410, r#"{"error":{"code":"inbox_expired"}}"#),
+            // Not about the inbox: a firewall's page.
+            ("k3", 403, "<html>blocked</html>"),
+        ];
+        for (key, status, body) in answers {
+            s.mock("GET", "/inbox")
+                .match_header("authorization", format!("Bearer {key}").as_str())
+                .with_status(status)
+                .with_body(body)
+                .create();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::for_test(dir.path().to_path_buf());
+        app.set_provider(crate::provider::tempmailkey_at(s.url()));
+        let old = |provider: &str, name: &str, key: &str| {
+            let mut i = Inbox::new(provider, name.into(), json!({ "key": key }));
+            i.expires_at = Some(Utc::now() - chrono::Duration::hours(1));
+            i
+        };
+        let (state, ()) = app
+            .store
+            .update(|s| {
+                s.add(old("tempmailkey", "extended@k.example", "k1"));
+                s.add(old("tempmailkey", "over@k.example", "k2"));
+                s.add(old("tempmailkey", "unknown@k.example", "k3"));
+                s.add(old("duckmail", "duck@d.example", ""));
+                // Past the 7 days: gone without asking.
+                let mut ancient = old("tempmailkey", "ancient@k.example", "k1");
+                ancient.created_at = Utc::now() - chrono::Duration::days(8);
+                s.add(ancient);
+            })
+            .unwrap();
+        app.state = state;
+        app.inboxes(InboxesArgs { prune: true }).unwrap();
+        let state = app.store.load().unwrap();
+        let left: Vec<_> = state.inboxes.iter().map(|i| i.address.as_str()).collect();
+        assert_eq!(left, ["extended@k.example", "unknown@k.example"]);
+        assert!(!state.inboxes[0].is_expired(), "the new expiry is stored");
+    }
 
     /// A provider whose inbox holds `mail` (id, subject, minute it came in).
     struct Fixed {

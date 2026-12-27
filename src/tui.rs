@@ -208,7 +208,7 @@ impl watcher::Front for Front {
         };
         match req {
             Req::Refresh(address) => {
-                w.poller.forget(&address); // makes it due now; the stream restarts
+                w.refresh(&address); // makes it due now; the stream restarts
                 false
             }
             Req::Open { address, id } => {

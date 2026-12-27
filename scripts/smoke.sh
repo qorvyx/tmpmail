@@ -24,9 +24,11 @@ export TMPMAIL_STATE_DIR="$dir" TMPMAIL_CONFIG="$dir/no-config.toml"
 
 "$bin" providers --check
 ok=0
+# mail.gw is left out of the fallback and of this check: it has been down since
+# November 2026, which would hide a new failure in an issue that never closes.
 # Maildrop is public and not in `new`'s fallback: checked (its `new` sends no
 # request, so its listing is the check) but not counted as a working provider.
-for p in mailtm dropmail duckmail guerrilla tempmailkey tempmail_lol mailgw maildrop; do
+for p in mailtm dropmail duckmail guerrilla tempmailkey tempmail_lol maildrop; do
     key="$(printf %s "${TMPMAIL_TEMPMAIL_LOL_KEY:-}" | tr -d '[:space:]')"
     if [ "$p" = tempmail_lol ] && [ -z "$key" ]; then
         echo "skip  $p  no API key (TMPMAIL_TEMPMAIL_LOL_KEY) set"

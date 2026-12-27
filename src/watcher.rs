@@ -5,7 +5,7 @@
 //! where the provider has it). What a front end asks for and how it is told
 //! about results is up to its [`Front`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -71,7 +71,15 @@ pub struct Watcher {
     reloaded: Instant,
     /// Expired inboxes the front end was told about.
     expired: HashSet<String>,
+    /// Expired inboxes the service was asked about, as they may have been
+    /// extended there, and when to ask again; `None` once it said they are
+    /// over.
+    ask_after: HashMap<String, Option<Instant>>,
 }
+
+/// How often the service is asked about an expired inbox while its answers
+/// don't settle whether it was extended.
+const ASK_EXPIRED_EVERY: Duration = Duration::from_secs(300);
 
 impl Watcher {
     /// Loads the config and state, as `App::new` does.
@@ -86,6 +94,7 @@ impl Watcher {
             poller,
             reloaded: Instant::now(),
             expired: HashSet::new(),
+            ask_after: HashMap::new(),
         }
     }
 
@@ -196,19 +205,56 @@ impl Watcher {
         changed
     }
 
+    /// Whether to ask the service about inbox `n`, past its stored expiry.
+    fn may_ask(&self, n: usize, address: &str) -> bool {
+        let due = match self.ask_after.get(address) {
+            None => true,
+            Some(at) => at.is_some_and(|t| Instant::now() >= t),
+        };
+        due && crate::provider::may_be_extended(&self.app.state.inboxes[n])
+    }
+
+    /// Asks the service whether inbox `n` was extended (its new expiry is
+    /// then stored). Once it says it is over it isn't asked again; without
+    /// a clear answer, only after [`ASK_EXPIRED_EVERY`].
+    fn ask_expired(&mut self, n: usize, address: &str) -> bool {
+        let result = self
+            .app
+            .with_inbox_at(n, |p, inbox| p.list(inbox).map(|_| ()));
+        if !self.app.state.inboxes[n].is_expired() {
+            self.ask_after.remove(address);
+            return true;
+        }
+        let again = match result {
+            Err(Error::Expired(_)) => None,
+            _ => Some(Instant::now() + ASK_EXPIRED_EVERY),
+        };
+        self.ask_after.insert(address.to_string(), again);
+        false
+    }
+
     /// Lists every inbox that is due. Returns false once the front end is
     /// gone.
     fn poll_due<F: Front>(&mut self, front: &mut F) -> bool {
         for n in 0..self.app.state.inboxes.len() {
             let address = self.app.state.inboxes[n].address.clone();
             if self.app.state.inboxes[n].is_expired() {
-                if self.expired.insert(address.clone()) {
-                    self.poller.forget(&address); // ends its push stream
-                    if !front.expired(&address) {
+                // It may have been extended on the service's website.
+                if self.may_ask(n, &address) && self.ask_expired(n, &address) {
+                    self.expired.remove(&address);
+                    // The front end's copy still has the old expiry.
+                    if !front.inboxes(&self.app) {
                         return false;
                     }
+                } else {
+                    if self.expired.insert(address.clone()) {
+                        self.poller.forget(&address); // ends its push stream
+                        if !front.expired(&address) {
+                            return false;
+                        }
+                    }
+                    continue;
                 }
-                continue;
             }
             // Renewed (another tmpmail refreshed it): report a new expiry.
             self.expired.remove(&address);
@@ -234,6 +280,21 @@ impl Watcher {
     /// Lists `address` on the next turn, keeping its push stream.
     pub fn poll_now(&mut self, address: &str) {
         self.poller.poll_now(address);
+        self.ask_again(address);
+    }
+
+    /// Lists `address` on the next turn, with a new push stream.
+    pub fn refresh(&mut self, address: &str) {
+        self.poller.forget(address);
+        self.ask_again(address);
+    }
+
+    /// A refresh also asks again about an expired inbox, unless the service
+    /// said it is over.
+    fn ask_again(&mut self, address: &str) {
+        if let Some(Some(_)) = self.ask_after.get(address) {
+            self.ask_after.remove(address);
+        }
     }
 
     /// Creates an inbox at `provider` (or the first that works) and saves
@@ -518,6 +579,75 @@ mod tests {
 
         drop(req_tx);
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn an_inbox_extended_on_the_website_comes_back() {
+        let mut s = mockito::Server::new();
+        let mut mocks = Vec::new();
+        for (key, calls, status, body) in [
+            // Asked, then listed.
+            (
+                "k1",
+                2,
+                200,
+                r#"{"expires_at":"2099-01-01T00:00:00Z","messages":[]}"#,
+            ),
+            ("k2", 1, 410, r#"{"error":{"code":"inbox_expired"}}"#),
+            // No clear answer: asked again on a refresh.
+            ("k3", 3, 403, "<html>blocked</html>"),
+        ] {
+            let mock = s
+                .mock("GET", "/inbox")
+                .match_header("authorization", format!("Bearer {key}").as_str())
+                .with_status(status)
+                .with_body(body)
+                .expect(calls)
+                .create();
+            mocks.push(mock);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::for_test(dir.path().to_path_buf());
+        app.set_provider(crate::provider::tempmailkey_at(s.url()));
+        let old = |name: &str, key: &str| {
+            let mut i = Inbox::new("tempmailkey", name.into(), serde_json::json!({"key": key}));
+            i.expires_at = Some(chrono::Utc::now() - chrono::Duration::hours(1));
+            i
+        };
+        let (state, ()) = app
+            .store
+            .update(|s| {
+                s.add(old("extended@k.example", "k1"));
+                s.add(old("over@k.example", "k2"));
+                s.add(old("unknown@k.example", "k3"));
+                // Past the 7 days: never asked about.
+                let mut ancient = old("ancient@k.example", "k1");
+                ancient.created_at = chrono::Utc::now() - chrono::Duration::days(8);
+                s.add(ancient);
+            })
+            .unwrap();
+        app.state = state;
+        let mut w = Watcher::with_app(app);
+        w.set_config(Config::parse("push = false\npoll_interval = 60").unwrap());
+        let (tx, events) = channel();
+        let mut front = Test { tx };
+        assert!(w.poll_due(&mut front));
+        // The front end gets the new expiry before the listing.
+        assert_eq!(next(&events), Ev::Inboxes(4));
+        assert_eq!(next(&events), Ev::Listed("extended@k.example".into(), 0));
+        assert_eq!(next(&events), Ev::Expired("over@k.example".into()));
+        assert_eq!(next(&events), Ev::Expired("unknown@k.example".into()));
+        assert_eq!(next(&events), Ev::Expired("ancient@k.example".into()));
+        assert!(w.poll_due(&mut front));
+        w.poll_now("over@k.example");
+        w.poll_now("unknown@k.example");
+        assert!(w.poll_due(&mut front));
+        w.refresh("unknown@k.example");
+        assert!(w.poll_due(&mut front));
+        assert!(events.try_recv().is_err(), "each is reported once");
+        for m in &mocks {
+            m.assert();
+        }
     }
 
     #[test]

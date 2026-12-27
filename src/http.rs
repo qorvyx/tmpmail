@@ -13,6 +13,8 @@ use crate::render::clean_line;
 
 const USER_AGENT: &str = concat!("tmpmail/", env!("CARGO_PKG_VERSION"));
 const MAX_RETRIES: u32 = 3;
+/// The longest one of those retries waits, in seconds.
+const MAX_RETRY_WAIT: u64 = 30;
 
 /// The longest a provider's `Retry-After` is followed, past the request's
 /// own retries, by the commands that wait (`wait`, `otp --wait`, `watch`).
@@ -268,6 +270,9 @@ pub struct Http {
     /// Kept within the provider's pace ([`pace_of`]); not for a push
     /// stream, on its own host and limit.
     paced: bool,
+    /// Waits out a 429 and asks again; not for a push stream, which would
+    /// count as live meanwhile (it closes, and the caller polls instead).
+    retries: bool,
 }
 
 impl Http {
@@ -275,6 +280,7 @@ impl Http {
         Http {
             provider,
             paced: true,
+            retries: true,
         }
     }
 
@@ -282,6 +288,14 @@ impl Http {
     pub fn unpaced(&self) -> Self {
         Http {
             paced: false,
+            ..self.clone()
+        }
+    }
+
+    /// The same provider's requests, failing at the first 429.
+    pub fn no_retries(&self) -> Self {
+        Http {
+            retries: false,
             ..self.clone()
         }
     }
@@ -307,9 +321,20 @@ impl Http {
             }
             let resp = build().send().map_err(|e| self.transport_error(e))?;
             let status = resp.status();
-            if status == StatusCode::TOO_MANY_REQUESTS && attempt < MAX_RETRIES {
+            // Asked to stay away for longer than the retries below last (a
+            // daily limit): they can't succeed, and some services block an
+            // address that keeps asking.
+            let hopeless = retry_after_header(&resp)
+                .is_some_and(|s| s > MAX_RETRY_WAIT * u64::from(MAX_RETRIES));
+            if status == StatusCode::TOO_MANY_REQUESTS
+                && self.retries
+                && attempt < MAX_RETRIES
+                && !hopeless
+            {
                 attempt += 1;
-                let wait = retry_after_header(&resp).unwrap_or(1 << attempt).min(30);
+                let wait = retry_after_header(&resp)
+                    .unwrap_or(1 << attempt)
+                    .min(MAX_RETRY_WAIT);
                 sleep_out(self.provider, Duration::from_secs(wait));
                 continue;
             }
@@ -922,6 +947,23 @@ mod tests {
         assert!(retry_after("retry-test").unwrap() <= MAX_RETRY_AFTER);
         record_retry_after("retry-test", None);
         assert_eq!(retry_after("retry-test"), None);
+    }
+
+    #[test]
+    fn a_rate_limit_longer_than_the_retries_is_not_retried() {
+        let mut server = mockito::Server::new();
+        let once = server
+            .mock("GET", "/x")
+            .with_status(429)
+            .with_header("retry-after", "3600")
+            .expect(1)
+            .create();
+        let http = Http::new("daily-limit-test");
+        let url = format!("{}/x", server.url());
+        let err = http.send(|| http.client().get(&url)).unwrap_err();
+        assert!(matches!(err, Error::RateLimited { .. }), "{err}");
+        assert!(retry_after("daily-limit-test").is_some());
+        once.assert();
     }
     use std::io::{BufRead, BufReader, Write};
 

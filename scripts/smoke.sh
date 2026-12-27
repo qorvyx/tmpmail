@@ -26,7 +26,7 @@ export TMPMAIL_STATE_DIR="$dir" TMPMAIL_CONFIG="$dir/no-config.toml"
 ok=0
 # Maildrop is public and not in `new`'s fallback: checked (its `new` sends no
 # request, so its listing is the check) but not counted as a working provider.
-for p in mailtm dropmail duckmail guerrilla tempmail_lol mailgw maildrop; do
+for p in mailtm dropmail duckmail guerrilla tempmailkey tempmail_lol mailgw maildrop; do
     key="$(printf %s "${TMPMAIL_TEMPMAIL_LOL_KEY:-}" | tr -d '[:space:]')"
     if [ "$p" = tempmail_lol ] && [ -z "$key" ]; then
         echo "skip  $p  no API key (TMPMAIL_TEMPMAIL_LOL_KEY) set"

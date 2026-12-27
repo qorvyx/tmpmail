@@ -6,6 +6,7 @@ mod mailtm;
 mod mime;
 mod source;
 mod tempmail_lol;
+mod tempmailkey;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,7 @@ pub const DEFAULT_ORDER: &[&str] = &[
     "dropmail",
     "duckmail",
     "guerrilla",
+    "tempmailkey",
     "tempmail_lol",
     "mailgw",
 ];
@@ -45,6 +47,9 @@ const REGISTRY: &[(&str, &str, Constructor)] = &[
     ("duckmail", "DuckMail", || Box::new(mailtm::MailTm::duck())),
     ("guerrilla", "Guerrilla Mail", || {
         Box::new(guerrilla::Guerrilla::new())
+    }),
+    ("tempmailkey", "tempmailkey", || {
+        Box::new(tempmailkey::TempmailKey::new())
     }),
     ("tempmail_lol", "tempmail.lol", || {
         Box::new(tempmail_lol::TempmailLol::new())

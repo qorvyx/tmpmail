@@ -238,7 +238,7 @@ impl MailTm {
     }
 }
 
-fn format_addr(v: &Value) -> String {
+pub(super) fn format_addr(v: &Value) -> String {
     let addr = str_field(v, "address");
     match str_field(v, "name") {
         "" => addr.to_string(),

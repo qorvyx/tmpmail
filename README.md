@@ -25,9 +25,9 @@ tmpmail otp --wait --include-existing    # waits for the mail, then prints 48291
 
 ## Highlights
 
-- **Seven free services, automatic fallback.** mail.tm, DropMail, DuckMail and
+- **Eight free services, automatic fallback.** mail.tm, DropMail, DuckMail and
   [others](#providers); if one is down, tmpmail uses the next.
-- **Mail arrives live**, within about a second on mail.tm and DropMail.
+- **Mail arrives live**, within about a second on mail.tm, DropMail and tempmailkey.
 - **For scripts and CI:** a code in one line. `otp --wait` and `wait --link` block until the
   mail arrives and print just the code or the link; every command has `--json` and clear exit
   codes.
@@ -425,7 +425,7 @@ DuckMail, mail.gw, Guerrilla Mail and Maildrop.
 ### Choose the provider
 
 `tmpmail new` tries the services in this order and uses the first one that works:
-`mailtm, dropmail, duckmail, guerrilla, tempmail_lol, mailgw`. To pick one, or change the order:
+`mailtm, dropmail, duckmail, guerrilla, tempmailkey, tempmail_lol, mailgw`. To pick one, or change the order:
 
 ```sh
 tmpmail new -p guerrilla               # only Guerrilla Mail
@@ -466,7 +466,7 @@ Waiting stops after 180 seconds (change it with `-t`) and exits with code 2. It 
 mail that arrives after you start; add `--include-existing` if the mail may already be
 there. `--from`, `--subject` and `--body` pick the right mail.
 
-With mail.tm and DropMail, new mail shows up within about a second (the service tells
+With mail.tm, DropMail and tempmailkey, new mail shows up within about a second (the service tells
 tmpmail right away). The others are checked every 5 seconds.
 
 ### Attachments
@@ -590,6 +590,7 @@ service, 1secmail, has shut down. This is a rewrite, and its old flags still wor
 | [DropMail.me](https://dropmail.me) `dropmail` | renewed while used | | ✓ | ✓ | ✓ | | ✓ | automatic |
 | [DuckMail](https://duckmail.sbs) `duckmail` | 24 hours | ✓ | ✓ | ✓ | | ✓ | ✓ | password |
 | [Guerrilla Mail](https://www.guerrillamail.com) `guerrilla` | mail kept 60 min | ✓ | ✓ | ✓ | | ✓ | | automatic |
+| [tempmailkey](https://tempmailkey.com) `tempmailkey` | 24 hours | | ✓ | | ✓ | | | |
 | [tempmail.lol](https://tempmail.lol) `tempmail_lol` | 1 hour | | | | | | | |
 | [mail.gw](https://mail.gw) `mailgw` | until deleted; mail kept 7 days | ✓ | ✓ | ✓ | | ✓ | ✓ | password |
 | [Maildrop](https://maildrop.cc) `maildrop` | 24 h without mail | ✓ | | | | ✓ | ✓ | by name |
@@ -597,6 +598,7 @@ service, 1secmail, has shut down. This is a rewrite, and its old flags still wor
 - **Maildrop is public:** anyone who guesses the name can read the inbox, so it is only used
   when you ask for it.
 - **tempmail.lol** needs [your own free API key](#choose-the-provider) and has no attachments.
+- **tempmailkey** drops attachments, and allows 50 new inboxes a day.
 - Many sites block known disposable domains; [another domain](#choose-the-username-or-the-domain)
   or provider usually gets through.
 
@@ -665,7 +667,7 @@ clipboard_cmd = "wl-copy"
 pager = "less"                        # for long messages (default $PAGER, else less)
 poll_interval = 5                     # seconds between checks
 timeout = 180                         # default wait timeout
-push = true                           # instant new mail from mail.tm/DropMail
+push = true                           # instant new mail from mail.tm/DropMail/tempmailkey
 http_timeout = 20                     # seconds per request to a service
 tempmail_lol_key = "tempmail.…"       # your own key, see Choose the provider
 ```

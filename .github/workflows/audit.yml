@@ -28,6 +28,7 @@ jobs:
           # The lock as committed (never re-resolved), with a toolchain new
           # enough for every manifest in the workspace (the app needs 1.90).
           rust-version: stable
-          arguments: --all-features --locked
+          # --workspace: the desktop app too, not only the root package.
+          arguments: --workspace --all-features --locked
           command: check
           command-arguments: advisories

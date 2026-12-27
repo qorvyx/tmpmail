@@ -1,10 +1,22 @@
-tmpmail desktop 0.1.7 adds DuckMail as a new provider, brings tempmail.lol back with your own
-free API key (a field for it is in Settings), and shows clearer errors when a service is down.
-It is built on the same core as the `tmpmail` command-line tool 0.3.8 and shares the tool's
+tmpmail desktop 0.1.8 adds tempmailkey as a new provider, which needs no account or key, and
+updates two libraries with security fixes.
+It is built on the same core as the `tmpmail` command-line tool 0.3.9 and shares the tool's
 inboxes and `config.toml`.
 
 It works on Fedora, Debian, Ubuntu, Arch and other Linux, on macOS and on Windows. Please report
 what breaks: <https://github.com/qorvyx/tmpmail/issues>.
+
+## What's new in 0.1.8
+
+- **tempmailkey.** A new free, private provider in the New inbox dialog and in Settings: a
+  choice of domains, and new mail arrives live. Addresses are random and last 24 hours; the
+  service drops attachments and allows 50 new inboxes a day.
+- **mail.gw is no longer in the default order.** It has been unreachable since November; you
+  can still choose it.
+- **No pointless waiting on a long rate limit.** When a service asks to be left alone for more
+  than 90 seconds, the app moves on at once instead of trying three more times.
+- **Security:** `serde_json` 1.0.157 (RUSTSEC-2026-0649, 0650 and 0659) and `ammonia` 4.2.7
+  (RUSTSEC-2026-0716, which needs tags the app doesn't allow).
 
 ## What's new in 0.1.7
 
@@ -268,17 +280,17 @@ what breaks: <https://github.com/qorvyx/tmpmail/issues>.
 
 | System | File |
 |---|---|
-| Windows 10/11 (x64) | `tmpmail-desktop-0.1.7-x64-setup.exe` |
-| macOS 10.15+ (Apple silicon and Intel) | `tmpmail-desktop-0.1.7-universal.dmg` |
-| Debian, Ubuntu (x86_64) | `tmpmail-desktop-0.1.7-amd64.deb` |
-| Fedora and other RPM-based (x86_64) | `tmpmail-desktop-0.1.7-x86_64.rpm` |
-| Other Linux (x86_64) | `tmpmail-desktop-0.1.7-x86_64.AppImage` |
+| Windows 10/11 (x64) | `tmpmail-desktop-0.1.8-x64-setup.exe` |
+| macOS 10.15+ (Apple silicon and Intel) | `tmpmail-desktop-0.1.8-universal.dmg` |
+| Debian, Ubuntu (x86_64) | `tmpmail-desktop-0.1.8-amd64.deb` |
+| Fedora and other RPM-based (x86_64) | `tmpmail-desktop-0.1.8-x86_64.rpm` |
+| Other Linux (x86_64) | `tmpmail-desktop-0.1.8-x86_64.AppImage` |
 
 Check a download against `SHA256SUMS` (`sha256sum -c --ignore-missing SHA256SUMS`), or its
 build attestation (GitHub CLI 2.49 or later, logged in):
 
 ```sh
-gh attestation verify tmpmail-desktop-0.1.7-x86_64.AppImage --repo qorvyx/tmpmail \
+gh attestation verify tmpmail-desktop-0.1.8-x86_64.AppImage --repo qorvyx/tmpmail \
   --signer-workflow qorvyx/tmpmail/.github/workflows/gui-release.yml
 ```
 
@@ -298,15 +310,15 @@ The app isn't signed with a paid certificate, so each system warns once.
   fetches WebView2 if it's missing. If **Smart App Control** is on, it blocks the installer
   outright with no way past; it can only be turned off as a whole (Windows Security → App &
   browser control).
-- **Linux:** `sudo apt install ./tmpmail-desktop-0.1.7-amd64.deb`, or `sudo dnf install
-  ./tmpmail-desktop-0.1.7-x86_64.rpm`; both pull in WebKitGTK 4.1. The AppImage runs
+- **Linux:** `sudo apt install ./tmpmail-desktop-0.1.8-amd64.deb`, or `sudo dnf install
+  ./tmpmail-desktop-0.1.8-x86_64.rpm`; both pull in WebKitGTK 4.1. The AppImage runs
   as is after `chmod +x` (it may need `libfuse2`; without FUSE, run it with
   `--appimage-extract-and-run`). On NVIDIA, if the window stays blank, start it with
   `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
-**Use tmpmail CLI 0.3.8 or later alongside the app.** The settings screen can write
-`duckmail` into the provider order and a `tempmail_lol_key` to `config.toml`, which older
-versions refuse, and a CLI before 0.3.8 can't open the app's DuckMail inboxes.
+**Use tmpmail CLI 0.3.9 or later alongside the app.** The settings screen can write
+`tempmailkey` into the provider order in `config.toml`, which older versions refuse, and a CLI
+before 0.3.9 can't open the app's tempmailkey inboxes.
 
 ## Known limits
 
